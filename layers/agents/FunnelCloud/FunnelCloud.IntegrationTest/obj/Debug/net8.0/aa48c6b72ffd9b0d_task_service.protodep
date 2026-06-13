@@ -1,0 +1,2 @@
+obj\Debug\net8.0/TaskService.cs \
+obj\Debug\net8.0/TaskServiceGrpc.cs: ../FunnelCloud.Agent/Protos/task_service.proto

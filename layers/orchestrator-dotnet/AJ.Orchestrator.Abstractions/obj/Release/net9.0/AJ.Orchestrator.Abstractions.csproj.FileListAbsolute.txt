@@ -1,0 +1,16 @@
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\bin\Release\net9.0\AJ.Orchestrator.Abstractions.deps.json
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\bin\Release\net9.0\AJ.Orchestrator.Abstractions.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\bin\Release\net9.0\AJ.Orchestrator.Abstractions.pdb
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\bin\Release\net9.0\AJ.Shared.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\bin\Release\net9.0\AJ.Shared.pdb
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.csproj.AssemblyReference.cache
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.GeneratedMSBuildEditorConfig.editorconfig
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.AssemblyInfoInputs.cache
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.AssemblyInfo.cs
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.csproj.CoreCompileInputs.cache
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.sourcelink.json
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orche.F096AFE0.Up2Date
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\refint\AJ.Orchestrator.Abstractions.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\AJ.Orchestrator.Abstractions.pdb
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Orchestrator.Abstractions\obj\Release\net9.0\ref\AJ.Orchestrator.Abstractions.dll
