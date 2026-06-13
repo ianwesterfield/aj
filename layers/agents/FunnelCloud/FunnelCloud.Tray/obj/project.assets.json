@@ -1094,11 +1094,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
+      "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
       "projectName": "FunnelCloud.Tray",
-      "projectPath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
+      "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
       "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-      "outputPath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\obj\\",
+      "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -1121,8 +1121,8 @@
           "framework": "net8.0-windows10.0.17763",
           "targetAlias": "net8.0-windows10.0.17763.0",
           "projectReferences": {
-            "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Shared\\FunnelCloud.Shared.csproj": {
-              "projectPath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Shared\\FunnelCloud.Shared.csproj"
+            "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Shared\\FunnelCloud.Shared.csproj": {
+              "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Shared\\FunnelCloud.Shared.csproj"
             }
           }
         }

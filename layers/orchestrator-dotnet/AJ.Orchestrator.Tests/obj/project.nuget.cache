@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "qBks5sY6+YM=",
+  "dgSpecHash": "hz5z2jIfF3M=",
   "success": true,
-  "projectFilePath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\castle.core\\5.1.1\\castle.core.5.1.1.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\coverlet.collector\\6.0.2\\coverlet.collector.6.0.2.nupkg.sha512",

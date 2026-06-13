@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "7LP08n/icbA=",
+  "dgSpecHash": "KsndVQXbAD8=",
   "success": true,
-  "projectFilePath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Agent\\FunnelCloud.Agent.csproj",
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Agent\\FunnelCloud.Agent.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\google.protobuf\\3.27.0\\google.protobuf.3.27.0.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\grpc.aspnetcore\\2.67.0\\grpc.aspnetcore.2.67.0.nupkg.sha512",

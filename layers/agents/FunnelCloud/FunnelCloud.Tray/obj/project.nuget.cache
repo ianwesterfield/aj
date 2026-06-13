@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "5X+Clv50j0g=",
+  "dgSpecHash": "t/5GIkk0yis=",
   "success": true,
-  "projectFilePath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Tray\\FunnelCloud.Tray.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\communitytoolkit.mvvm\\8.4.0\\communitytoolkit.mvvm.8.4.0.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\h.generatedicons.system.drawing\\2.3.0\\h.generatedicons.system.drawing.2.3.0.nupkg.sha512",

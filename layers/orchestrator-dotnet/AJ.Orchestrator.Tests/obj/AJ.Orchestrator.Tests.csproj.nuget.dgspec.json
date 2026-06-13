@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj": {}
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj": {}
   },
   "projects": {
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj",
+        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj",
         "projectName": "AJ.Orchestrator.Abstractions",
-        "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj",
+        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\obj\\",
+        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -34,8 +34,8 @@
             "framework": "net9.0",
             "targetAlias": "net9.0",
             "projectReferences": {
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj"
               }
             }
           }
@@ -92,14 +92,14 @@
         }
       }
     },
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj": {
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj",
+        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj",
         "projectName": "AJ.Orchestrator.API",
-        "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj",
+        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\obj\\",
+        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -122,11 +122,11 @@
             "framework": "net9.0",
             "targetAlias": "net9.0",
             "projectReferences": {
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
               },
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj"
               }
             }
           }
@@ -176,14 +176,14 @@
         }
       }
     },
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj",
+        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj",
         "projectName": "AJ.Orchestrator.Domain",
-        "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj",
+        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\obj\\",
+        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -206,8 +206,8 @@
             "framework": "net9.0",
             "targetAlias": "net9.0",
             "projectReferences": {
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
               }
             }
           }
@@ -270,14 +270,14 @@
         }
       }
     },
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj": {
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
+        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
         "projectName": "AJ.Orchestrator.Tests",
-        "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
+        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\AJ.Orchestrator.Tests.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\obj\\",
+        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Tests\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -300,17 +300,17 @@
             "framework": "net9.0",
             "targetAlias": "net9.0",
             "projectReferences": {
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Abstractions\\AJ.Orchestrator.Abstractions.csproj"
               },
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.API\\AJ.Orchestrator.API.csproj"
               },
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Orchestrator.Domain\\AJ.Orchestrator.Domain.csproj"
               },
-              "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
-                "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj"
+              "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
+                "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj"
               }
             }
           }
@@ -377,14 +377,14 @@
         }
       }
     },
-    "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
+    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj",
+        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj",
         "projectName": "AJ.Shared",
-        "projectPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj",
+        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\AJ.Shared.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\aj\\layers\\orchestrator-dotnet\\AJ.Shared\\obj\\",
+        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\orchestrator-dotnet\\AJ.Shared\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"

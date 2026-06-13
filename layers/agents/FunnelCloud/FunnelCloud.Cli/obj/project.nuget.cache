@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "AI06/6EerqE=",
+  "dgSpecHash": "XDE9sSw7RYY=",
   "success": true,
-  "projectFilePath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Cli\\FunnelCloud.Cli.csproj",
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Cli\\FunnelCloud.Cli.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\microsoft.net.illink.tasks\\8.0.27\\microsoft.net.illink.tasks.8.0.27.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\spectre.console\\0.49.1\\spectre.console.0.49.1.nupkg.sha512",

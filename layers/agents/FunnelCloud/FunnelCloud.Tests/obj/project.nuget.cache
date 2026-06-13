@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "6+wm9SuHRcA=",
+  "dgSpecHash": "WyKdtdFoLCU=",
   "success": true,
-  "projectFilePath": "C:\\Code\\aj\\layers\\agents\\FunnelCloud\\FunnelCloud.Tests\\FunnelCloud.Tests.csproj",
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.Tests\\FunnelCloud.Tests.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\castle.core\\5.1.1\\castle.core.5.1.1.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\coverlet.collector\\6.0.0\\coverlet.collector.6.0.0.nupkg.sha512",
