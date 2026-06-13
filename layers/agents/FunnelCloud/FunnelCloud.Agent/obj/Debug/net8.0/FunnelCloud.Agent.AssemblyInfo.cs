@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FunnelCloud.Agent")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b2a0e814a0fd88c9a2329b5a071c866edea80e4a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cc823267906a09a54dd5d0588643321804e58f70")]
 [assembly: System.Reflection.AssemblyProductAttribute("FunnelCloud.Agent")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FunnelCloud.Agent")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

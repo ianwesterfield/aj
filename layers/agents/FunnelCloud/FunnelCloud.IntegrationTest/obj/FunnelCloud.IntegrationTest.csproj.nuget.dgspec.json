@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj": {}
+    "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj": {}
   },
   "projects": {
-    "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj": {
+    "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
+        "projectUniqueName": "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
         "projectName": "FunnelCloud.IntegrationTest",
-        "projectPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
+        "projectPath": "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
         "packagesPath": "C:\\Users\\ian\\.nuget\\packages\\",
-        "outputPath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\obj\\",
+        "outputPath": "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"

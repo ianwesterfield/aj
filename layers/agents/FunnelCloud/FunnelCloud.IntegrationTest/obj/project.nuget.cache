@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "uMo14KzSpyM=",
+  "dgSpecHash": "2DaJok83Ttk=",
   "success": true,
-  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
+  "projectFilePath": "c:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\ian\\.nuget\\packages\\google.protobuf\\3.26.1\\google.protobuf.3.26.1.nupkg.sha512",
     "C:\\Users\\ian\\.nuget\\packages\\grpc.core.api\\2.62.0\\grpc.core.api.2.62.0.nupkg.sha512",
