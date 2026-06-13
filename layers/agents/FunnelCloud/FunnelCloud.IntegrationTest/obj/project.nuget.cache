@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "dgSpecHash": "uMo14KzSpyM=",
+  "success": true,
+  "projectFilePath": "C:\\Code\\westerfield.cloud\\Applications\\AI\\AJ\\layers\\agents\\FunnelCloud\\FunnelCloud.IntegrationTest\\FunnelCloud.IntegrationTest.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\ian\\.nuget\\packages\\google.protobuf\\3.26.1\\google.protobuf.3.26.1.nupkg.sha512",
+    "C:\\Users\\ian\\.nuget\\packages\\grpc.core.api\\2.62.0\\grpc.core.api.2.62.0.nupkg.sha512",
+    "C:\\Users\\ian\\.nuget\\packages\\grpc.net.client\\2.62.0\\grpc.net.client.2.62.0.nupkg.sha512",
+    "C:\\Users\\ian\\.nuget\\packages\\grpc.net.common\\2.62.0\\grpc.net.common.2.62.0.nupkg.sha512",
+    "C:\\Users\\ian\\.nuget\\packages\\grpc.tools\\2.62.0\\grpc.tools.2.62.0.nupkg.sha512",
+    "C:\\Users\\ian\\.nuget\\packages\\microsoft.extensions.logging.abstractions\\6.0.0\\microsoft.extensions.logging.abstractions.6.0.0.nupkg.sha512"
+  ],
+  "logs": []
+}

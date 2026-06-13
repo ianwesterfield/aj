@@ -1,0 +1,12 @@
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\bin\Release\net9.0\AJ.Shared.deps.json
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\bin\Release\net9.0\AJ.Shared.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\bin\Release\net9.0\AJ.Shared.pdb
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.GeneratedMSBuildEditorConfig.editorconfig
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.AssemblyInfoInputs.cache
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.AssemblyInfo.cs
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.csproj.CoreCompileInputs.cache
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.sourcelink.json
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\refint\AJ.Shared.dll
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\AJ.Shared.pdb
+C:\Code\aj.westerfield.cloud\layers\orchestrator-dotnet\AJ.Shared\obj\Release\net9.0\ref\AJ.Shared.dll
