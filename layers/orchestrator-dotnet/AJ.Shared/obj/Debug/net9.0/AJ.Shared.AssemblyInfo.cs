@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AJ.Shared")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b2a0e814a0fd88c9a2329b5a071c866edea80e4a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e44c7e4ce6a3094d6968b57d82651d67377fd67a")]
 [assembly: System.Reflection.AssemblyProductAttribute("AJ.Shared")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AJ.Shared")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

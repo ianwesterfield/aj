@@ -1,2 +1,0 @@
-obj\Release\net9.0\Protos/TaskService.cs \
-obj\Release\net9.0\Protos/TaskServiceGrpc.cs: Protos/task_service.proto
