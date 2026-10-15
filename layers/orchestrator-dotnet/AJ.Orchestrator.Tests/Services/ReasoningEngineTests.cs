@@ -5,10 +5,9 @@ using AJ.Orchestrator.Abstractions.Models.Workspace;
 using AJ.Orchestrator.Abstractions.Services;
 using AJ.Orchestrator.Domain.Services;
 using FluentAssertions;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Moq.Protected;
-using System.Net;
 using System.Text.Json;
 
 namespace AJ.Orchestrator.Tests.Services;
@@ -18,7 +17,6 @@ namespace AJ.Orchestrator.Tests.Services;
 /// </summary>
 public class ReasoningEngineTests
 {
-  private readonly Mock<IHttpClientFactory> _httpClientFactoryMock;
   private readonly Mock<ILogger<ReasoningEngine>> _loggerMock;
   private readonly Mock<IGrpcAgentClient> _agentClientMock;
   private readonly Mock<ISkillDiscoveryService> _skillDiscoveryMock;
@@ -27,7 +25,6 @@ public class ReasoningEngineTests
 
   public ReasoningEngineTests()
   {
-    _httpClientFactoryMock = new Mock<IHttpClientFactory>();
     _loggerMock = new Mock<ILogger<ReasoningEngine>>();
     _agentClientMock = new Mock<IGrpcAgentClient>();
     _skillDiscoveryMock = new Mock<ISkillDiscoveryService>();
@@ -42,26 +39,16 @@ public class ReasoningEngineTests
 
     // Default skill executor mock returns no match (fall through to LLM)
     _skillExecutorMock.Setup(s => s.TryMatch(It.IsAny<string>())).Returns((SkillMatch?)null);
+    _skillExecutorMock.Setup(s => s.GetAllSkills())
+        .Returns(Enumerable.Empty<AJ.Orchestrator.Abstractions.Models.Skills.ExecutableSkill>());
   }
 
-  private ReasoningEngine CreateEngine(HttpClient? client = null)
+  private ReasoningEngine CreateEngine(IChatClient? client = null)
   {
-    if (client != null)
-    {
-      _httpClientFactoryMock.Setup(f => f.CreateClient(It.IsAny<string>()))
-          .Returns(client);
-    }
-    else
-    {
-      // Default mock that returns casual intent
-      var defaultClient = CreateMockHttpClient(HttpStatusCode.OK,
-          new { intent = "casual", confidence = 0.5, reason = "default" });
-      _httpClientFactoryMock.Setup(f => f.CreateClient(It.IsAny<string>()))
-          .Returns(defaultClient);
-    }
+    client ??= CreateFakeChatClient(new { intent = "casual", confidence = 0.5, reason = "default" });
 
     return new ReasoningEngine(
-        _httpClientFactoryMock.Object,
+        client,
         _loggerMock.Object,
         _agentClientMock.Object,
         _sessionManager,
@@ -76,7 +63,7 @@ public class ReasoningEngineTests
   {
     // Arrange
     var response = new { intent = "task", confidence = 0.95, reason = "User wants action" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, response);
+    var client = CreateFakeChatClient(response);
     var engine = CreateEngine(client);
 
     // Act
@@ -92,7 +79,7 @@ public class ReasoningEngineTests
   {
     // Arrange
     var response = new { intent = "casual", confidence = 0.8, reason = "General conversation" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, response);
+    var client = CreateFakeChatClient(response);
     var engine = CreateEngine(client);
 
     // Act
@@ -103,39 +90,32 @@ public class ReasoningEngineTests
   }
 
   [Fact]
-  public async Task ClassifyIntentAsync_ApiFailure_ShouldReturnDefaultCasual()
+  public async Task ClassifyIntentAsync_ApiFailure_ShouldReturnDefaultTask()
   {
-    // Arrange
-    var client = CreateMockHttpClient<object>(HttpStatusCode.InternalServerError, null);
+    // Arrange — server returns 500 → client throws
+    var client = CreateThrowingChatClient(new HttpRequestException("Internal Server Error"));
     var engine = CreateEngine(client);
 
     // Act
     var result = await engine.ClassifyIntentAsync("Some text");
 
-    // Assert
-    result.Intent.Should().Be("casual");
+    // Assert — engine defaults to "task" on classification errors
+    result.Intent.Should().Be("task");
     result.Confidence.Should().Be(0.5);
   }
 
   [Fact]
-  public async Task ClassifyIntentAsync_NetworkError_ShouldReturnDefaultCasual()
+  public async Task ClassifyIntentAsync_NetworkError_ShouldReturnDefaultTask()
   {
     // Arrange
-    var handlerMock = new Mock<HttpMessageHandler>();
-    handlerMock.Protected()
-        .Setup<Task<HttpResponseMessage>>("SendAsync",
-            ItExpr.IsAny<HttpRequestMessage>(),
-            ItExpr.IsAny<CancellationToken>())
-        .ThrowsAsync(new HttpRequestException("Network error"));
-
-    var client = new HttpClient(handlerMock.Object);
+    var client = CreateThrowingChatClient(new HttpRequestException("Network error"));
     var engine = CreateEngine(client);
 
     // Act
     var result = await engine.ClassifyIntentAsync("Some text");
 
-    // Assert
-    result.Intent.Should().Be("casual");
+    // Assert — engine defaults to "task" on classification errors
+    result.Intent.Should().Be("task");
     result.Reason.Should().Contain("error");
   }
 
@@ -143,29 +123,22 @@ public class ReasoningEngineTests
   public async Task ClassifyIntentAsync_WithContext_ShouldIncludeItInRequest()
   {
     // Arrange
-    HttpRequestMessage? capturedRequest = null;
-    var handlerMock = new Mock<HttpMessageHandler>();
-    handlerMock.Protected()
-        .Setup<Task<HttpResponseMessage>>("SendAsync",
-            ItExpr.IsAny<HttpRequestMessage>(),
-            ItExpr.IsAny<CancellationToken>())
-        .Callback<HttpRequestMessage, CancellationToken>((req, ct) => capturedRequest = req)
-        .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-          Content = new StringContent(JsonSerializer.Serialize(
-                new { intent = "task", confidence = 0.9, reason = "context helped" }))
-        });
-
-    var client = new HttpClient(handlerMock.Object);
+    IList<ChatMessage>? capturedMessages = null;
+    var client = new FakeChatClient(messages =>
+    {
+      capturedMessages = messages.ToList();
+      return new ChatResponse(new ChatMessage(ChatRole.Assistant,
+          JsonSerializer.Serialize(new { intent = "task", confidence = 0.9 })));
+    });
     var engine = CreateEngine(client);
 
     // Act
     await engine.ClassifyIntentAsync("continue", "Previous conversation context");
 
     // Assert
-    capturedRequest.Should().NotBeNull();
-    var body = await capturedRequest!.Content!.ReadAsStringAsync();
-    body.Should().Contain("context");
+    capturedMessages.Should().NotBeNull();
+    var userMessage = capturedMessages!.First(m => m.Role == ChatRole.User).Text;
+    userMessage.Should().Contain("context");
   }
 
   #endregion
@@ -184,7 +157,7 @@ public class ReasoningEngineTests
       }
     };
 
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     var history = new List<StepResult>();
@@ -214,7 +187,7 @@ public class ReasoningEngineTests
       }
     };
 
-    var client = CreateMockHttpClient(HttpStatusCode.OK, completeResponse);
+    var client = CreateFakeChatClient(completeResponse);
     var engine = CreateEngine(client);
 
     var request = new RunTaskRequest { Task = "Simple task", WorkspaceRoot = "/workspace", UserId = "test-user" };
@@ -246,7 +219,7 @@ public class ReasoningEngineTests
         content = """{"tool": "complete", "params": {"answer": "Done"}, "reasoning": "done"}"""
       }
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, completeResponse);
+    var client = CreateFakeChatClient(completeResponse);
     var engine = CreateEngine(client);
 
     var request = new RunTaskRequest { Task = "New task", WorkspaceRoot = "/workspace", UserId = "test-user", PreserveState = false };
@@ -271,7 +244,7 @@ public class ReasoningEngineTests
         content = """{"tool": "think", "params": {"thought": "thinking..."}, "reasoning": "planning"}"""
       }
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, stepResponse);
+    var client = CreateFakeChatClient(stepResponse);
     var engine = CreateEngine(client);
 
     var request = new RunTaskRequest { Task = "Long task", WorkspaceRoot = "/workspace" };
@@ -305,7 +278,7 @@ public class ReasoningEngineTests
         content = """{"tool": "think", "params": {"thought": "still thinking"}, "reasoning": "need more steps"}"""
       }
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, thinkResponse);
+    var client = CreateFakeChatClient(thinkResponse);
     var engine = CreateEngine(client);
 
     var request = new RunTaskRequest { Task = "Task", WorkspaceRoot = "/workspace", MaxSteps = 3 };
@@ -325,124 +298,23 @@ public class ReasoningEngineTests
 
   #endregion
 
-  #region Tool Normalization Tests
+  #region Strict Parsing Tests (schema-era: server enforces tool enum + shape)
 
-  [Theory]
-  [InlineData("remote_execute", "execute")]
-  [InlineData("execute_command", "execute")]
-  [InlineData("run_command", "execute")]
-  [InlineData("list", "list_agents")]
-  [InlineData("discover_agents", "list_agents")]
-  [InlineData("finish", "complete")]
-  [InlineData("execute", "execute")]
-  public async Task GenerateNextStepAsync_NormalizesToolNames(string inputTool, string expectedTool)
+  [Fact]
+  public async Task GenerateNextStepAsync_UnknownTool_PassesThroughForLoopToReject()
   {
-    // Arrange — use correct Ollama /api/generate response format
-    var ollamaResponse = new { response = $$"""{"tool": "{{inputTool}}", "params": {"command": "test"}, "reasoning": "test"}""" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    // Schema-constrained servers can't produce unknown tools; if one arrives
+    // (non-grammar endpoint), it passes through and the task loop rejects it.
+    var ollamaResponse = new { response = """{"tool": "remote_execute", "params": {"command": "test"}, "reasoning": "test"}""" };
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
     var result = await engine.GenerateNextStepAsync("test task", new List<StepResult>(), null);
 
-    // Assert
-    result.Tool.Should().Be(expectedTool);
-  }
-
-  [Fact]
-  public async Task GenerateNextStepAsync_NormalizesTargetAgentName()
-  {
-    // Arrange — model hallucinated "target_agent_name" instead of "agent_id"
-    var ollamaResponse = new { response = """{"tool": "remote_execute", "params": {"target_agent_name": "ians-r16", "command": "ping google.com"}, "reasoning": "ping"}""" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
-    var engine = CreateEngine(client);
-
-    // Act
-    var result = await engine.GenerateNextStepAsync("ping from ians-r16", new List<StepResult>(), null);
-
-    // Assert
-    result.Tool.Should().Be("execute");
-    result.Params.Should().ContainKey("agent_id");
-    result.Params["agent_id"].Should().Be("ians-r16");
-    result.Params.Should().ContainKey("command");
-  }
-
-  [Fact]
-  public async Task GenerateNextStepAsync_HandlesParametersInsteadOfParams()
-  {
-    // Arrange — model used "parameters" instead of "params"
-    var ollamaResponse = new { response = """{"tool": "execute", "parameters": {"agent_id": "r730xd", "command": "hostname"}, "reasoning": "check hostname"}""" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
-    var engine = CreateEngine(client);
-
-    // Act
-    var result = await engine.GenerateNextStepAsync("run hostname on r730xd", new List<StepResult>(), null);
-
-    // Assert
-    result.Tool.Should().Be("execute");
-    result.Params.Should().ContainKey("agent_id");
-    result.Params["agent_id"].Should().Be("r730xd");
-  }
-
-  [Fact]
-  public async Task GenerateNextStepAsync_FullHallucinationScenario()
-  {
-    // Arrange — the exact malformed response the model produced in the chat export
-    var ollamaResponse = new { response = """{"action": "execute_command", "tool": "remote_execute", "command": "Test-Connection -ComputerName google.com -Count 1", "parameters": {"target_agent_name": "ians-r16"}, "reasoning": "ping from agent"}""" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
-    var engine = CreateEngine(client);
-
-    // Act
-    var result = await engine.GenerateNextStepAsync("ping google from ians-r16", new List<StepResult>(), null);
-
-    // Assert
-    result.Tool.Should().Be("execute");
-    result.Params.Should().ContainKey("agent_id");
-    result.Params["agent_id"].Should().Be("ians-r16");
-    result.Params.Should().ContainKey("command");
-  }
-
-  [Fact]
-  public async Task GenerateNextStepAsync_NormalizesTerminalToExecute()
-  {
-    // Arrange — model uses "terminal" as tool name (from chat export)
-    var ollamaResponse = new
-    {
-      response = """
-{
-  "action": "execute_command",
-  "tool": "terminal",
-  "command": "Get-ADPrincipalGroupMembership -Identity 'ian@westerfield.cloud' | Select-Object Name",
-  "explanation": "Lists AD groups"
-}
-"""
-    };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
-    var engine = CreateEngine(client);
-
-    // Act
-    var result = await engine.GenerateNextStepAsync("what ad groups am I in?", new List<StepResult>(), null);
-
-    // Assert — "terminal" should normalize to "execute"
-    result.Tool.Should().Be("execute");
-    result.Params["command"].Should().Be("Get-ADPrincipalGroupMembership -Identity 'ian@westerfield.cloud' | Select-Object Name");
-  }
-
-  [Fact]
-  public async Task GenerateNextStepAsync_ExecuteCommandWrappingListAgents()
-  {
-    // Arrange — model wraps list_agents inside execute_command
-    // Exact pattern from chat export: {"action": "execute_command", "command": "list_agents", "explanation": "..."}
-    var ollamaResponse = new { response = """{"action": "execute_command", "command": "list_agents", "explanation": "Discovers available FunnelCloud agents"}""" };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
-    var engine = CreateEngine(client);
-
-    // Act
-    var result = await engine.GenerateNextStepAsync("How many agents are there?", new List<StepResult>(), null);
-
-    // Assert — should resolve to list_agents, not execute with command="list_agents"
-    result.Tool.Should().Be("list_agents");
-    result.Params.Should().NotContainKey("command");
+    // Assert — no silent renaming: strict parse preserves the tool name
+    result.Tool.Should().Be("remote_execute");
+    result.Params["command"].Should().Be("test");
   }
 
   [Fact]
@@ -458,7 +330,7 @@ The user wants to run hostname on ians-r16. I should use the execute tool with a
 {"tool": "execute", "params": {"agent_id": "ians-r16", "command": "hostname"}, "reasoning": "run hostname on agent"}
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -485,7 +357,7 @@ I should respond with the proper JSON.
 {"tool": "list_agents", "params": {}, "reasoning": "discover agents"}
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -509,7 +381,7 @@ Here is the tool call:
 ```
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -537,7 +409,7 @@ I need to check the size of directories. The agent is ians-r16. Let me format th
 ```
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -570,7 +442,7 @@ I need to check the size of directories. The agent is ians-r16. Let me format th
 }
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -583,23 +455,23 @@ I need to check the size of directories. The agent is ians-r16. Let me format th
   }
 
   [Fact]
-  public async Task GenerateNextStepAsync_NaturalLanguageOnly_ReturnsParseError()
+  public async Task GenerateNextStepAsync_NaturalLanguageOnly_UsesTextAsFallbackAnswer()
   {
     // Arrange — model responds with natural language, no JSON at all
     var ollamaResponse = new
     {
       response = "I'll help you with that. Let me run the hostname command on ians-r16 to check the machine name."
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
     var result = await engine.GenerateNextStepAsync("run hostname", new List<StepResult>(), null);
 
-    // Assert — should fall through to parse error (complete tool)
+    // Assert — no JSON falls through to text fallback: complete with the raw text as answer
     result.Tool.Should().Be("complete");
     result.Params.Should().ContainKey("answer");
-    result.Params["answer"]!.ToString().Should().Contain("parse");
+    result.Params["answer"]!.ToString().Should().Contain("hostname command on ians-r16");
   }
 
   [Fact]
@@ -616,7 +488,7 @@ I should respond with the complete tool since this is basic math.
 {"tool": "complete", "params": {"answer": "4"}, "reasoning": "simple math"}
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -636,7 +508,7 @@ I should respond with the complete tool since this is basic math.
     {
       response = """{"tool": "list_agents", "params": {}, "reasoning": "discover agents"}"""
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
@@ -650,26 +522,26 @@ I should respond with the complete tool since this is basic math.
   public async Task GenerateNextStepAsync_HandlesMarkdownTextBeforeJson()
   {
     // Arrange — model outputs markdown explanation BEFORE the JSON tool call
-    // This happens when model wants to "explain" before calling the tool
+    // (non-grammar endpoint); substring extraction tolerates the prefix
     var ollamaResponse = new
     {
       response = """
 **Command:** Get-ADPrincipalGroupMembership -Identity $env:USERNAME
 **Explanation:** This command lists all AD groups the current user belongs to.
 {
-  "action": "execute_command",
-  "command": "Get-ADPrincipalGroupMembership -Identity $env:USERNAME | Select-Object Name",
-  "explanation": "Listing AD group membership"
+  "tool": "execute",
+  "params": {"agent_id": "ians-r16", "command": "Get-ADPrincipalGroupMembership -Identity $env:USERNAME | Select-Object Name"},
+  "reasoning": "Listing AD group membership"
 }
 """
     };
-    var client = CreateMockHttpClient(HttpStatusCode.OK, ollamaResponse);
+    var client = CreateFakeChatClient(ollamaResponse);
     var engine = CreateEngine(client);
 
     // Act
     var result = await engine.GenerateNextStepAsync("what ad groups am I in?", new List<StepResult>(), null);
 
-    // Assert — should extract JSON despite markdown prefix, normalize execute_command to execute
+    // Assert — should extract JSON despite markdown prefix
     result.Tool.Should().Be("execute");
     result.Params["command"].Should().Be("Get-ADPrincipalGroupMembership -Identity $env:USERNAME | Select-Object Name");
   }
@@ -679,52 +551,44 @@ I should respond with the complete tool since this is basic math.
   #region Helper Methods
 
   /// <summary>
-  /// Creates a mock HttpClient that returns the given content object as JSON,
-  /// wrapped in the OpenAI-compatible /v1/chat/completions response shape
-  /// that llama-server (llama.cpp) returns.
+  /// Minimal IChatClient fake. The responder receives the request messages and
+  /// returns the ChatResponse (or throws to simulate transport errors).
+  /// </summary>
+  private sealed class FakeChatClient(Func<IEnumerable<ChatMessage>, ChatResponse> responder) : IChatClient
+  {
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(responder(messages));
+
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose() { }
+  }
+
+  /// <summary>
+  /// Creates a fake IChatClient that returns the given content object as the
+  /// assistant message text.
   ///
   /// Call-site conventions (to keep existing tests readable):
   ///   - An anonymous object with a 'response' property: the value of 'response'
-  ///     is placed verbatim as the assistant message content (legacy Ollama
-  ///     /api/generate shape passed through).
-  ///   - An anonymous object with a 'message' property having a 'content' sub-
-  ///     property: the value of 'message.content' is placed as the assistant
-  ///     message content (legacy Ollama /api/chat shape passed through).
+  ///     is used verbatim as the assistant message content.
+  ///   - An anonymous object with a 'message.content' property: that value is
+  ///     used as the assistant message content.
   ///   - Any other shape: the whole object is JSON-serialized and used as the
   ///     assistant message content (e.g. raw `{intent:"task"}` classifier JSON).
   /// </summary>
-  private static HttpClient CreateMockHttpClient<T>(HttpStatusCode statusCode, T? content)
+  private static FakeChatClient CreateFakeChatClient<T>(T content)
   {
-    string body;
-    if (content is null)
-    {
-      body = "";
-    }
-    else
-    {
-      var contentText = ExtractAssistantContent(content);
-      body = JsonSerializer.Serialize(new
-      {
-        choices = new object[]
-        {
-          new { message = new { role = "assistant", content = contentText } }
-        }
-      });
-    }
-
-    var handlerMock = new Mock<HttpMessageHandler>();
-    handlerMock.Protected()
-        .Setup<Task<HttpResponseMessage>>("SendAsync",
-            ItExpr.IsAny<HttpRequestMessage>(),
-            ItExpr.IsAny<CancellationToken>())
-        .ReturnsAsync(() => new HttpResponseMessage
-        {
-          StatusCode = statusCode,
-          Content = content != null ? new StringContent(body) : null
-        });
-
-    return new HttpClient(handlerMock.Object);
+    var text = ExtractAssistantContent(content);
+    return new FakeChatClient(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, text)));
   }
+
+  private static FakeChatClient CreateThrowingChatClient(Exception ex)
+      => new(_ => throw ex);
 
   private static string ExtractAssistantContent<T>(T content)
   {

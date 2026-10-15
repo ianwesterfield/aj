@@ -133,9 +133,7 @@ public class OrchestratorControllerTests
   {
     var request = new SetWorkspaceRequest { Cwd = "/nonexistent/path" };
 
-    _plannerMock
-        .Setup(p => p.SetWorkspaceAsync(request.Cwd, It.IsAny<string>()))
-        .ReturnsAsync((WorkspaceContext?)null);
+    _plannerMock.Setup(p => p.SetWorkspaceAsync(request.Cwd, It.IsAny<string>())).ReturnsAsync((WorkspaceContext)null!);
 
     var result = await _controller.SetWorkspace(request);
 

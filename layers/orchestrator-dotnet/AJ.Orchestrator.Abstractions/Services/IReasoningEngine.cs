@@ -15,6 +15,11 @@ public interface IReasoningEngine
     Task<ClassifyResponse> ClassifyIntentAsync(string text, string? context = null);
 
     /// <summary>
+    /// Extract memory-worthy facts from user text (replaces the pragmatics service).
+    /// </summary>
+    Task<ExtractFactsResponse> ExtractFactsAsync(string text);
+
+    /// <summary>
     /// Generate the next step based on task and history.
     /// </summary>
     Task<NextStepResponse> GenerateNextStepAsync(

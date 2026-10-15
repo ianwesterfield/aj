@@ -85,49 +85,33 @@ services:
     environment:
       - QDRANT_HOST=localhost
       - QDRANT_PORT=6333
-      - INDEX_NAME=user_memory_collection
-      - EMBEDDING_PROVIDER=sentence_transformers # Keep ST for embeddings (768-dim, fast)
-      # LLM inference goes to local llama.cpp llama-server on the WSL host.
-      # LLM_BASE_URL is the preferred env var; OLLAMA_BASE_URL is accepted for
-      # backwards compatibility by the same services.
+      # v2 collection: 1024-dim Qwen3-Embedding vectors (old 768-dim data incompatible)
+      - INDEX_NAME=user_memory_v2
+      - EMBED_DIM=1024
+      # Embeddings via the dedicated llama-server embedding instance on the WSL host
+      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL:-http://localhost:8082}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-qwen3-embedding-0.6b}
+      # LLM inference (summarization) goes to local llama.cpp llama-server on the WSL host.
       - LLM_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - LLM_MODEL=${LLM_MODEL:-ajr1-32b}
-      - OLLAMA_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - OLLAMA_MODEL=${LLM_MODEL:-ajr1-32b}
-      - SUMMARY_MODEL=sshleifer/distilbart-cnn-12-6
-      - SUMMARY_DEVICE=0
-      - HF_HOME=/models
-      - HF_TOKEN_FILE=/run/secrets/huggingface_pat
+      - LLM_MODEL=${LLM_MODEL:-bonsai-2-27b}
       - FILTERS_PATH=/filters
-    secrets:
-      - huggingface_pat
     volumes:
-      - /mnt/c/docker-data/models:/models
       - ./filters:/filters:ro
     depends_on:
       - qdrant
     restart: unless-stopped
-
-  # -------------------------------------------------
-  # Pragmatics API
-  # Intent classification: DistilBERT (CPU, baked into image)
-  # Memory summarization: Uses main Ollama model
-  # -------------------------------------------------
-  pragmatics_api:
-    build:
-      context: ./layers
-      dockerfile: pragmatics/Dockerfile
-      args:
-        BASE_REGISTRY: ${BASE_REGISTRY:-ianwesterfield}
-    container_name: pragmatics_api
-    network_mode: host
-    environment:
-      - LLM_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - LLM_MODEL=${LLM_MODEL:-ajr1-32b}
-      - OLLAMA_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - OLLAMA_MODEL=${LLM_MODEL:-ajr1-32b}
-    # Inference runs on the WSL host (llama-server), not in docker.
-    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
   # -------------------------------------------------
   # Extractor API (Media -> Text)
@@ -142,7 +126,9 @@ services:
     network_mode: host
     environment:
       - WHISPER_MODEL=large-v3
-      - IMAGE_MODEL=llava # Options: llava-4bit (~4GB), llava (~14GB), florence (~4GB)
+      # Vision via the shared llama-server VLM (Bonsai mmproj) on the WSL host
+      - LLM_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
+      - LLM_MODEL=${LLM_MODEL:-bonsai-2-27b}
       - HF_HOME=/models
       - HF_TOKEN_FILE=/run/secrets/huggingface_pat
     secrets:
@@ -157,6 +143,18 @@ services:
               count: 1
               capabilities: [gpu]
     restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
   # -------------------------------------------------
   # Orchestrator API (.NET) - Agentic Reasoning + Execution Engine
@@ -176,16 +174,13 @@ services:
       # The app also reads LLM_BASE_URL / LLM_MODEL directly from env; the
       # Ollama__* keys below are for legacy appsettings binding compatibility.
       - Llm__Url=${LLM_BASE_URL:-http://localhost:8081}
-      - Llm__Model=${LLM_MODEL:-ajr1-32b}
+      - Llm__Model=${LLM_MODEL:-bonsai-2-27b}
       - Ollama__Url=${LLM_BASE_URL:-http://localhost:8081}
-      - Ollama__Model=${LLM_MODEL:-ajr1-32b}
+      - Ollama__Model=${LLM_MODEL:-bonsai-2-27b}
       - LLM_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - LLM_MODEL=${LLM_MODEL:-ajr1-32b}
+      - LLM_MODEL=${LLM_MODEL:-bonsai-2-27b}
       - OLLAMA_BASE_URL=${LLM_BASE_URL:-http://localhost:8081}
-      - OLLAMA_MODEL=${LLM_MODEL:-ajr1-32b}
-      # Pragmatics API for intent classification
-      - Pragmatics__Url=http://localhost:8001
-      - PRAGMATICS_API_URL=http://localhost:8001
+      - OLLAMA_MODEL=${LLM_MODEL:-bonsai-2-27b}
       # FunnelCloud agent discovery (use WSL gateway IP to reach Windows host)
       - FunnelCloud__Url=http://172.25.224.1:41421
       # Gossip seed for cross-subnet agent discovery
@@ -228,7 +223,7 @@ services:
     environment:
       - USER_AGENT=WesterfieldCloud-OpenWebUI/1.0
       - GLOBAL_LOG_LEVEL=DEBUG
-      - DEFAULT_MODELS=${LLM_MODEL:-ajr1-32b}
+      - DEFAULT_MODELS=${LLM_MODEL:-bonsai-2-27b}
       # Primary inference via llama-server (OpenAI-compatible).
       - ENABLE_OPENAI_API=true
       - OPENAI_API_BASE_URL=${LLM_BASE_URL:-http://172.17.0.1:8081}/v1
@@ -243,12 +238,10 @@ services:
       - TOOLS_FUNCTION_CALLING_ENABLED=true
       - MEMORY_API_URL=http://172.17.0.1:8000
       - TOOLS_DISCOVERY_URL=http://172.17.0.1:8000/api/tools
-      # Orchestrator for AJ filter task execution
-      # Use WSL gateway IP to reach VS on Windows (no Docker Desktop = no host.docker.internal)
-      # Port 10288 = VS debug port, change to match your launchSettings.json
-      - ORCHESTRATOR_API_URL=http://172.25.224.1:10288
-      # Pragmatics for AJ filter intent classification
-      - PRAGMATICS_API_URL=http://172.17.0.1:8001
+      # Orchestrator for AJ filter task execution (dockerized orchestrator_api
+      # on the host network; 172.17.0.1 = docker0 host IP reachable from bridges).
+      # For VS debugging on Windows, override with http://172.25.224.1:<VS port>.
+      - ORCHESTRATOR_API_URL=${ORCHESTRATOR_API_URL:-http://172.17.0.1:8004}
       # Extractor for AJ filter media extraction
       - EXTRACTOR_API_URL=http://172.17.0.1:8002
       # FunnelCloud tray app for event notifications (Windows host IP from WSL2)

@@ -86,15 +86,15 @@ sequenceDiagram
 
 ### System Components
 
-| Component            | Purpose                                            | Technology                                                                                                       | Port |
-| -------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---- |
-| **Filter**           | Intent routing, IRON GATE fabrication detection    | [Open-WebUI](https://github.com/open-webui/open-webui) Python filter                                             | N/A  |
-| **Orchestrator API** | Reasoning engine + skill execution + tool dispatch | .NET 9 (C#) + [llama.cpp](https://github.com/ggml-org/llama.cpp) (OpenAI-compatible)                             | 8004 |
-| **Pragmatics API**   | Intent classification + entity extraction          | DistilBERT 4-class + spaCy NER                                                                                   | 8001 |
-| **Memory API**       | Semantic knowledge storage & recall                | [Qdrant](https://github.com/qdrant/qdrant) vectors + embeddings                                                  | 8000 |
-| **Extractor API**    | Media processing (PDF, images, audio)              | [LLaVA](https://github.com/haotian-liu/LLaVA) + [Whisper](https://github.com/openai/whisper)                     | 8002 |
-| **Qdrant**           | Vector database for semantic search                | [Qdrant](https://github.com/qdrant/qdrant) (in-memory)                                                           | 6333 |
-| **llama-server**     | Local LLM inference (host-side, not containerized) | [AJ-DeepSeek-R1-Qwen-32B](https://huggingface.co/ianwesterfield/AJ-DeepSeekR1Qwen32B-v2.1.0-GGUF) Q4_K_M, 8k ctx | 8081 |
+| Component                | Purpose                                            | Technology                                                                                                     | Port |
+| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
+| **Filter**               | Intent routing, IRON GATE fabrication detection    | [Open-WebUI](https://github.com/open-webui/open-webui) Python filter                                           | N/A  |
+| **Orchestrator API**     | Reasoning + classification + fact extraction + MCP | .NET 10 (C#) + Microsoft.Extensions.AI + [llama.cpp](https://github.com/ggml-org/llama.cpp) structured outputs | 8004 |
+| **Memory API**           | Semantic knowledge storage & recall                | [Qdrant](https://github.com/qdrant/qdrant) + Qwen3-Embedding-0.6B (1024-dim, via llama-server)                 | 8000 |
+| **Extractor API**        | Media processing (PDF, images, audio)              | Bonsai VLM (via llama-server mmproj) + [faster-whisper](https://github.com/SYSTRAN/faster-whisper)             | 8002 |
+| **Qdrant**               | Vector database for semantic search                | [Qdrant](https://github.com/qdrant/qdrant) (in-memory)                                                         | 6333 |
+| **llama-server**         | Local LLM inference (host-side, not containerized) | Bonsai-2-27B PTQ1_0 (PrismML llama.cpp fork), 65k ctx + vision                                                 | 8081 |
+| **llama-server (embed)** | Embedding inference (host-side)                    | Qwen3-Embedding-0.6B Q8_0                                                                                      | 8082 |
 
 ### Two-Tier Skill System
 

@@ -329,7 +329,8 @@ public class SkillExecutor : ISkillExecutor
 
     // Execute each workflow step
     var agentPlatform = NormalizePlatform(targetAgent.Platform);
-    foreach (var step in match.Skill.Workflow.Steps)
+
+    foreach (var step in match.Skill.Workflow?.Steps ?? [])
     {
       if (ct.IsCancellationRequested)
         break;
@@ -356,38 +357,42 @@ public class SkillExecutor : ISkillExecutor
       _logger.LogInformation("Step '{Step}' ({Platform}): {Command}", step.Name, agentPlatform, command);
 
       var stepSw = Stopwatch.StartNew();
-      var execResult = await _agentClient.ExecuteAsync(
-          match.Skill.Target.Agent,
-          command,
-          step.TimeoutSeconds,
-          ct);
-      stepSw.Stop();
+      var skillTargetAgent = match.Skill.Target?.Agent;
 
-      var stepResult = new StepExecutionResult
+      if (skillTargetAgent != null)
       {
-        StepName = step.Name,
-        Success = execResult.Success,
-        Output = execResult.Stdout,
-        Error = execResult.Stderr ?? execResult.ErrorMessage,
-        DurationMs = stepSw.ElapsedMilliseconds
-      };
-      stepResults.Add(stepResult);
+        var execResult = await _agentClient.ExecuteAsync(skillTargetAgent, command, step.TimeoutSeconds, ct);
 
-      if (!execResult.Success)
-      {
-        allSuccess = false;
-        lastError = stepResult.Error;
+        stepSw.Stop();
 
-        if (!step.ContinueOnError)
+        var stepResult = new StepExecutionResult
         {
-          _logger.LogWarning("Step '{Step}' failed, stopping workflow: {Error}", step.Name, lastError);
-          break;
+          StepName = step.Name,
+          Success = execResult.Success,
+          Output = execResult.Stdout,
+          Error = execResult.Stderr ?? execResult.ErrorMessage,
+          DurationMs = stepSw.ElapsedMilliseconds
+        };
+
+        stepResults.Add(stepResult);
+
+        if (!execResult.Success)
+        {
+          allSuccess = false;
+          lastError = stepResult.Error;
+
+          if (!step.ContinueOnError)
+          {
+            _logger.LogWarning("Step '{Step}' failed, stopping workflow: {Error}", step.Name, lastError);
+            break;
+          }
+
+          _logger.LogWarning("Step '{Step}' failed but continuing: {Error}", step.Name, lastError);
         }
-        _logger.LogWarning("Step '{Step}' failed but continuing: {Error}", step.Name, lastError);
-      }
-      else
-      {
-        _logger.LogInformation("Step '{Step}' succeeded", step.Name);
+        else
+        {
+          _logger.LogInformation("Step '{Step}' succeeded", step.Name);
+        }
       }
     }
 

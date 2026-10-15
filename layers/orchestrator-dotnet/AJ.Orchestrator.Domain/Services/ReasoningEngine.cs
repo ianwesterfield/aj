@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -7,29 +6,25 @@ using AJ.Orchestrator.Abstractions.Models.Classification;
 using AJ.Orchestrator.Abstractions.Models.Tasks;
 using AJ.Orchestrator.Abstractions.Models.Workspace;
 using AJ.Orchestrator.Abstractions.Services;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
 namespace AJ.Orchestrator.Domain.Services;
 
 /// <summary>
-/// Reasoning engine that coordinates with Ollama for step generation.
-/// Now skill-aware: injects relevant skill instructions into context.
+/// Reasoning engine that coordinates with the LLM for step generation.
+/// Uses IChatClient (Microsoft.Extensions.AI) with server-enforced JSON-schema
+/// structured outputs, so responses are valid JSON with a known tool enum.
+/// Skill-aware: injects relevant skill instructions into context.
 /// </summary>
 public class ReasoningEngine : IReasoningEngine
 {
-  private readonly IHttpClientFactory _httpClientFactory;
+  private readonly IChatClient _chatClient;
   private readonly ILogger<ReasoningEngine> _logger;
   private readonly IGrpcAgentClient _agentClient;
   private readonly SessionStateManager _sessionManager;
   private readonly ISkillDiscoveryService _skillDiscovery;
   private readonly ISkillExecutor _skillExecutor;
-
-  // Endpoint is OpenAI-compatible (llama.cpp llama-server /v1/chat/completions).
-  // Env var names are kept as OLLAMA_* for backwards compatibility with existing
-  // deployments; the base URL can point at llama-server and the "model" field is
-  // informational (llama-server only serves one model per process).
-  private readonly string _llmBaseUrl;
-  private readonly string _llmModel;
 
   private const string BaseSystemPrompt = """
         You are AJ, an infrastructure-aware AI assistant with access to FunnelCloud agents.
@@ -58,11 +53,9 @@ public class ReasoningEngine : IReasoningEngine
         ═══════════════════════════════════════════════════════════════════════════════
         
         When you emit {"tool": "complete", ...}:
-        - Your <think>...</think> block in that SAME response becomes the user-visible answer
-        - The "answer" param is a fallback only when no <think> block exists
-        - Write your complete, well-formatted reply inside <think>...</think>
-        - Leave "answer" as a short summary or empty string
-        - Do NOT contradict yourself between thinking and answer
+        - The "answer" param IS the user-visible reply
+        - Write your complete, well-formatted answer there — natural language only
+        - Reason privately as much as you need; the answer must stand alone
 
         ═══════════════════════════════════════════════════════════════════════════════
         WHEN TO USE TOOLS vs COMPLETE IMMEDIATELY
@@ -146,27 +139,36 @@ public class ReasoningEngine : IReasoningEngine
         """;
 
   public ReasoningEngine(
-      IHttpClientFactory httpClientFactory,
+      IChatClient chatClient,
       ILogger<ReasoningEngine> logger,
       IGrpcAgentClient agentClient,
       SessionStateManager sessionManager,
       ISkillDiscoveryService skillDiscovery,
       ISkillExecutor skillExecutor)
   {
-    _httpClientFactory = httpClientFactory;
+    _chatClient = chatClient;
     _logger = logger;
     _agentClient = agentClient;
     _sessionManager = sessionManager;
     _skillDiscovery = skillDiscovery;
     _skillExecutor = skillExecutor;
-
-    _llmBaseUrl = Environment.GetEnvironmentVariable("LLM_BASE_URL")
-        ?? Environment.GetEnvironmentVariable("OLLAMA_BASE_URL")
-        ?? "http://localhost:8081";
-    _llmModel = Environment.GetEnvironmentVariable("LLM_MODEL")
-        ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL")
-        ?? "ajr1-32b";
   }
+
+  // Server-enforced response schema for intent classification.
+  private static readonly ChatResponseFormatJson s_classifySchema = ChatResponseFormat.ForJsonSchema(
+      JsonSerializer.SerializeToElement(new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["intent"] = new { type = "string", @enum = new[] { "task", "casual", "save", "recall" } },
+          ["confidence"] = new { type = "number" }
+        },
+        required = new[] { "intent", "confidence" },
+        additionalProperties = false
+      }),
+      schemaName: "intent_classification",
+      schemaDescription: "Intent category and confidence for the user's message");
 
   public async Task<ClassifyResponse> ClassifyIntentAsync(string text, string? context = null)
   {
@@ -196,48 +198,84 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
           ? text
           : $"Previous context: {context}\n\nCurrent message: {text}";
 
-      var client = _httpClientFactory.CreateClient();
-      var requestBody = new
-      {
-        model = _llmModel,
-        messages = new object[]
-        {
-          new { role = "system", content = systemPrompt },
-          new { role = "user", content = userPrompt },
-        },
-        stream = false,
-        temperature = 0.1,
-      };
+      var (responseText, _) = await CallLlmAsync(userPrompt, systemPrompt, s_classifySchema);
 
-      var response = await client.PostAsJsonAsync($"{_llmBaseUrl}/v1/chat/completions", requestBody);
-      response.EnsureSuccessStatusCode();
+      var parsed = JsonSerializer.Deserialize<JsonElement>(responseText);
+      var intent = parsed.GetProperty("intent").GetString() ?? "task";
+      var confidence = parsed.TryGetProperty("confidence", out var c) ? c.GetDouble() : 0.7;
 
-      var result = await response.Content.ReadFromJsonAsync<ChatCompletionResponse>();
-      var responseText = result?.Choices?.FirstOrDefault()?.Message?.Content ?? "";
-
-      // Parse JSON from LLM response
-      var jsonStart = responseText.IndexOf('{');
-      var jsonEnd = responseText.LastIndexOf('}');
-
-      if (jsonStart >= 0 && jsonEnd > jsonStart)
-      {
-        var json = responseText.Substring(jsonStart, jsonEnd - jsonStart + 1);
-        var parsed = JsonSerializer.Deserialize<JsonElement>(json);
-
-        var intent = parsed.TryGetProperty("intent", out var i) ? i.GetString() ?? "casual" : "casual";
-        var confidence = parsed.TryGetProperty("confidence", out var c) ? c.GetDouble() : 0.7;
-
-        _logger.LogInformation("LLM classified intent: {Intent} ({Confidence:P0})", intent, confidence);
-        return new ClassifyResponse(intent, confidence, "LLM classification");
-      }
-
-      _logger.LogWarning("LLM response didn't contain valid JSON, defaulting to task");
-      return new ClassifyResponse("task", 0.6, "Parse fallback");
+      _logger.LogInformation("LLM classified intent: {Intent} ({Confidence:P0})", intent, confidence);
+      return new ClassifyResponse(intent, confidence, "LLM classification");
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Failed to classify intent via LLM, defaulting to task");
       return new ClassifyResponse("task", 0.5, "Classification error");
+    }
+  }
+
+  // Server-enforced response schema for memory fact extraction.
+  private static readonly ChatResponseFormatJson s_extractFactsSchema = ChatResponseFormat.ForJsonSchema(
+      JsonSerializer.SerializeToElement(new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["worth_remembering"] = new { type = "boolean" },
+          ["summary"] = new { type = "string" }
+        },
+        required = new[] { "worth_remembering", "summary" },
+        additionalProperties = false
+      }),
+      schemaName: "memory_extraction",
+      schemaDescription: "Whether the message contains memory-worthy personal info, and a concise summary of it");
+
+  public async Task<ExtractFactsResponse> ExtractFactsAsync(string text)
+  {
+    if (string.IsNullOrWhiteSpace(text) || text.Trim().Length < 10)
+    {
+      return new ExtractFactsResponse(null, []);
+    }
+
+    try
+    {
+      var systemPrompt = """
+          You decide what is worth REMEMBERING about a user from their message.
+
+          Worth remembering:
+          - Personal identity (name, location, job)
+          - Relationships (spouse, family, pets)
+          - Preferences and opinions ("I prefer...", "I like...", "I hate...")
+          - Custom terminology ("when I say X, I mean Y")
+          - Important context for future conversations
+
+          NOT worth remembering:
+          - General questions (e.g., "What is the capital of France?")
+          - Casual mentions without preference signals
+          - Technical requests without personal info
+
+          If worth remembering, set worth_remembering=true and write a concise
+          1-3 sentence summary. Otherwise set worth_remembering=false and summary="".
+          """;
+
+      var (responseText, _) = await CallLlmAsync(text, systemPrompt, s_extractFactsSchema);
+
+      var parsed = JsonSerializer.Deserialize<JsonElement>(responseText);
+      var worthRemembering = parsed.TryGetProperty("worth_remembering", out var w) && w.GetBoolean();
+      var summary = parsed.TryGetProperty("summary", out var s) ? s.GetString()?.Trim() : null;
+
+      if (!worthRemembering || string.IsNullOrWhiteSpace(summary))
+      {
+        return new ExtractFactsResponse(null, []);
+      }
+
+      _logger.LogInformation("Memory extraction: {Summary}", summary);
+      return new ExtractFactsResponse(summary, [new ExtractedFact("memory", summary)]);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Failed to extract facts via LLM, skipping memory save");
+      return new ExtractFactsResponse(null, []);
     }
   }
 
@@ -259,8 +297,8 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
     var prompt = BuildPrompt(task, history, workspace, memoryContext);
     var systemPrompt = BuildSystemPromptWithSkills(relevantSkills);
 
-    var response = await CallLlmAsync(prompt, systemPrompt);
-    var parsed = ParseResponse(response);
+    var (text, thinking) = await CallLlmAsync(prompt, systemPrompt, BuildNextStepSchema());
+    var parsed = ParseResponse(text, thinking);
 
     return new NextStepResponse(
         parsed.Tool,
@@ -269,6 +307,116 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
         parsed.Reasoning,
         false,
         parsed.ThinkingContent);
+  }
+
+  /// <summary>
+  /// Response schema for next-step generation. Each built-in tool is bound to its
+  /// exact params shape via anyOf so the grammar can't produce nested/garbage
+  /// params (e.g. an object inside agent_id). Dynamically loaded skills get a
+  /// free-form params object since their parameters vary.
+  /// </summary>
+  private ChatResponseFormatJson BuildNextStepSchema()
+  {
+    var skillNames = _skillExecutor.GetAllSkills()
+        .Select(s => s.Name)
+        .Where(n => n is not ("list_agents" or "execute" or "think" or "complete"))
+        .Distinct()
+        .ToArray();
+
+    var variants = new List<object>
+    {
+      new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["tool"] = new { type = "string", @enum = new[] { "list_agents" } },
+          ["params"] = new { type = "object", additionalProperties = false },
+          ["reasoning"] = new { type = "string" }
+        },
+        required = new[] { "tool", "params" },
+        additionalProperties = false
+      },
+      new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["tool"] = new { type = "string", @enum = new[] { "execute" } },
+          ["params"] = new
+          {
+            type = "object",
+            properties = new Dictionary<string, object>
+            {
+              ["agent_id"] = new { type = "string" },
+              ["command"] = new { type = "string" }
+            },
+            required = new[] { "agent_id", "command" },
+            additionalProperties = false
+          },
+          ["reasoning"] = new { type = "string" }
+        },
+        required = new[] { "tool", "params" },
+        additionalProperties = false
+      },
+      new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["tool"] = new { type = "string", @enum = new[] { "think" } },
+          ["params"] = new
+          {
+            type = "object",
+            properties = new Dictionary<string, object> { ["thought"] = new { type = "string" } },
+            required = new[] { "thought" },
+            additionalProperties = false
+          },
+          ["reasoning"] = new { type = "string" }
+        },
+        required = new[] { "tool", "params" },
+        additionalProperties = false
+      },
+      new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["tool"] = new { type = "string", @enum = new[] { "complete" } },
+          ["params"] = new
+          {
+            type = "object",
+            properties = new Dictionary<string, object> { ["answer"] = new { type = "string" } },
+            required = new[] { "answer" },
+            additionalProperties = false
+          },
+          ["reasoning"] = new { type = "string" }
+        },
+        required = new[] { "tool", "params" },
+        additionalProperties = false
+      }
+    };
+
+    if (skillNames.Length > 0)
+    {
+      variants.Add(new
+      {
+        type = "object",
+        properties = new Dictionary<string, object>
+        {
+          ["tool"] = new { type = "string", @enum = skillNames },
+          ["params"] = new { type = "object", additionalProperties = new { type = "string" } },
+          ["reasoning"] = new { type = "string" }
+        },
+        required = new[] { "tool", "params" },
+        additionalProperties = false
+      });
+    }
+
+    return ChatResponseFormat.ForJsonSchema(
+        JsonSerializer.SerializeToElement(new { anyOf = variants }),
+        schemaName: "next_step",
+        schemaDescription: "The next tool call in the agentic loop");
   }
 
   public async IAsyncEnumerable<TaskEvent> RunTaskStreamAsync(RunTaskRequest request, [EnumeratorCancellation] CancellationToken ct = default)
@@ -358,15 +506,15 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
       StepResult stepResult;
       if (nextStep.Tool == "complete")
       {
-        // Prefer the thinking content as the final answer. The LLM's chain-of-thought
-        // is typically more accurate than the regenerated "answer" param, which tends
-        // to hallucinate or contradict prior reasoning (especially for factual Q&A).
-        // Fall back to the answer param only if thinking is empty.
-        var thinkingAsAnswer = nextStep.ThinkingContent?.Trim();
+        // The schema-constrained "answer" param is the final answer. Thinking is
+        // a separate raw-CoT channel now (llama-server --reasoning-format auto),
+        // so it only serves as fallback when the answer param is missing/empty
+        // (legacy R1-style serving where the answer lived in the think block).
         var answerParam = nextStep.Params.GetValueOrDefault("answer")?.ToString();
-        var finalAnswer = !string.IsNullOrWhiteSpace(thinkingAsAnswer)
-          ? thinkingAsAnswer
-          : answerParam;
+        var thinkingAsAnswer = nextStep.ThinkingContent?.Trim();
+        var finalAnswer = !string.IsNullOrWhiteSpace(answerParam)
+          ? answerParam
+          : thinkingAsAnswer;
 
         stepResult = new StepResult
         {
@@ -693,76 +841,71 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
     return sb.ToString();
   }
 
-  private async Task<string> CallLlmAsync(string prompt, string systemPrompt)
+  /// <summary>
+  /// Call the LLM via IChatClient. Returns the response text and any reasoning
+  /// (thinking) content. Reasoning arrives either as structured
+  /// TextReasoningContent (server-side reasoning parsing, e.g. llama-server
+  /// --reasoning-format auto) or embedded &lt;think&gt; blocks in the text (legacy).
+  /// </summary>
+  private async Task<(string Text, string Thinking)> CallLlmAsync(
+      string prompt, string systemPrompt, ChatResponseFormatJson? responseFormat = null)
   {
-    var client = _httpClientFactory.CreateClient();
-
-    var requestBody = new
+    var messages = new List<ChatMessage>
     {
-      model = _llmModel,
-      messages = new object[]
-      {
-        new { role = "system", content = systemPrompt },
-        new { role = "user", content = prompt },
-      },
-      stream = false,
-      temperature = 0.1,
+      new(ChatRole.System, systemPrompt),
+      new(ChatRole.User, prompt),
     };
+
+    var options = new ChatOptions { Temperature = 0.1f };
+    if (responseFormat is not null)
+      options.ResponseFormat = responseFormat;
 
     _logger.LogDebug("Calling LLM with prompt:\n{Prompt}", prompt);
 
-    var response = await client.PostAsJsonAsync($"{_llmBaseUrl}/v1/chat/completions", requestBody);
-    response.EnsureSuccessStatusCode();
+    var response = await _chatClient.GetResponseAsync(messages, options);
 
-    var result = await response.Content.ReadFromJsonAsync<ChatCompletionResponse>();
-    var llmResponse = result?.Choices?.FirstOrDefault()?.Message?.Content ?? "{}";
+    var thinking = string.Concat(response.Messages
+        .SelectMany(m => m.Contents)
+        .OfType<TextReasoningContent>()
+        .Select(c => c.Text)).Trim();
+
+    var text = response.Text;
+
+    // Legacy path: models without server-side reasoning parsing embed <think> in text
+    if (string.IsNullOrEmpty(thinking))
+    {
+      thinking = ExtractThinkingContent(text);
+      text = StripThinkingBlocks(text);
+    }
 
     _logger.LogInformation("LLM raw response ({Length} chars): {Response}",
-        llmResponse.Length,
-        llmResponse.Length > 500 ? llmResponse[..500] + "..." : llmResponse);
+        text.Length, text.Length > 500 ? text[..500] + "..." : text);
 
-    return llmResponse;
+    return (text, thinking);
   }
 
-  private ParsedStep ParseResponse(string response)
+  /// <summary>
+  /// Parse the LLM response into a step. With server-enforced JSON schema the
+  /// text is valid JSON with a known tool name; the fallbacks below only fire
+  /// when talking to an endpoint without grammar support.
+  /// </summary>
+  private ParsedStep ParseResponse(string text, string thinkingContent)
   {
-    // Extract thinking content BEFORE stripping it (for UI streaming)
-    var thinkingContent = ExtractThinkingContent(response);
-
     try
     {
-      // Strip R1-Distill <think>...</think> reasoning blocks before extracting JSON
-      var cleaned = StripThinkingBlocks(response);
-
-      // Strip markdown code fences (```json ... ``` or ``` ... ```)
-      cleaned = StripCodeFences(cleaned);
-
-      _logger.LogDebug("Raw LLM response ({RawLength} chars, {CleanedLength} after strip): {Response}",
-          response.Length, cleaned.Length, cleaned.Length > 500 ? cleaned[..500] + "..." : cleaned);
-
-      // Extract JSON from response (may contain extra text around the JSON)
-      var jsonStart = cleaned.IndexOf('{');
-      var jsonEnd = cleaned.LastIndexOf('}');
+      // Tolerate stray prose around the JSON (non-grammar endpoints only)
+      var jsonStart = text.IndexOf('{');
+      var jsonEnd = text.LastIndexOf('}');
 
       if (jsonStart >= 0 && jsonEnd > jsonStart)
       {
-        var json = cleaned.Substring(jsonStart, jsonEnd - jsonStart + 1);
+        var json = text.Substring(jsonStart, jsonEnd - jsonStart + 1);
         var parsed = JsonSerializer.Deserialize<JsonElement>(json);
 
-        var tool = parsed.TryGetProperty("tool", out var t) ? t.GetString() ?? "unknown" :
-                   parsed.TryGetProperty("action", out var a) ? a.GetString() ?? "unknown" : "unknown";
-
-        // Normalize common tool name hallucinations
-        tool = NormalizeTool(tool);
+        var tool = parsed.TryGetProperty("tool", out var t) ? t.GetString() ?? "unknown" : "unknown";
 
         var paramsDict = new Dictionary<string, object?>();
-
-        // Try "params" first, then "parameters" (common model hallucination)
-        var hasParams = parsed.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object;
-        if (!hasParams)
-          hasParams = parsed.TryGetProperty("parameters", out p) && p.ValueKind == JsonValueKind.Object;
-
-        if (hasParams)
+        if (parsed.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object)
         {
           foreach (var prop in p.EnumerateObject())
           {
@@ -777,55 +920,6 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
           }
         }
 
-        // Handle legacy formats where params are at root level
-        if (paramsDict.Count == 0)
-        {
-          foreach (var prop in parsed.EnumerateObject())
-          {
-            if (prop.Name is not "tool" and not "action" and not "reasoning" and not "params" and not "parameters")
-            {
-              paramsDict[prop.Name] = prop.Value.ValueKind switch
-              {
-                JsonValueKind.String => prop.Value.GetString(),
-                JsonValueKind.Number => prop.Value.GetDouble(),
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                _ => prop.Value.ToString()
-              };
-            }
-          }
-        }
-        else
-        {
-          // Merge root-level scalar properties that aren't already in params
-          // (handles model putting "command" at root and "agent_id" in params)
-          foreach (var prop in parsed.EnumerateObject())
-          {
-            if (prop.Name is "tool" or "action" or "reasoning" or "params" or "parameters")
-              continue;
-            if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-              continue;
-            if (paramsDict.ContainsKey(prop.Name))
-              continue;
-
-            paramsDict[prop.Name] = prop.Value.ValueKind switch
-            {
-              JsonValueKind.String => prop.Value.GetString(),
-              JsonValueKind.Number => prop.Value.GetDouble(),
-              JsonValueKind.True => true,
-              JsonValueKind.False => false,
-              _ => prop.Value.ToString()
-            };
-          }
-        }
-
-        // Normalize common param name hallucinations for execute tool
-        if (tool == "execute")
-          NormalizeExecuteParams(paramsDict);
-
-        // Handle model wrapping a tool name inside execute_command
-        tool = ResolveWrappedTool(tool, paramsDict);
-
         var reasoning = parsed.TryGetProperty("reasoning", out var r) ? r.GetString() ?? "" : "";
 
         return new ParsedStep(tool, paramsDict, null, reasoning, thinkingContent);
@@ -834,19 +928,18 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
     catch (Exception ex)
     {
       _logger.LogWarning(ex, "Failed to parse LLM response ({Length} chars): {Response}",
-          response.Length, response.Length > 1000 ? response[..1000] + "..." : response);
+          text.Length, text.Length > 1000 ? text[..1000] + "..." : text);
     }
 
     // If we have thinking content but no valid JSON, use thinking as the answer
-    // This handles cases where the model provides a good response but malformed JSON
     if (!string.IsNullOrWhiteSpace(thinkingContent))
     {
       _logger.LogInformation("Using thinking content as fallback answer ({Length} chars)", thinkingContent.Length);
       return new ParsedStep("complete", new Dictionary<string, object?> { ["answer"] = thinkingContent }, null, "Thinking fallback", thinkingContent);
     }
 
-    // Last resort: try to extract any meaningful text from the response
-    var cleanedResponse = StripThinkingBlocks(response).Trim();
+    // Last resort: use any meaningful response text as the answer
+    var cleanedResponse = text.Trim();
     if (!string.IsNullOrWhiteSpace(cleanedResponse) && cleanedResponse.Length > 10)
     {
       _logger.LogInformation("Using cleaned response as fallback answer ({Length} chars)", cleanedResponse.Length);
@@ -891,56 +984,6 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
       return "Finalizing answer";
 
     return $"Executing {tool}";
-  }
-
-  private static readonly HashSet<string> s_validTools = new(StringComparer.OrdinalIgnoreCase)
-    { "list_agents", "execute", "think", "complete" };
-
-  private static string NormalizeTool(string tool) => tool.ToLowerInvariant() switch
-  {
-    "remote_execute" or "execute_command" or "run_command" or "run" => "execute",
-    "terminal" or "shell" or "cmd" or "powershell" or "bash" or "invoke" => "execute",
-    "list" or "list_agent" or "discover" or "discover_agents" => "list_agents",
-    "finish" or "done" or "answer" or "respond" => "complete",
-    "plan" or "reason" => "think",
-    _ => tool
-  };
-
-  /// <summary>
-  /// Post-normalize: if tool is "execute" but the command param is actually a tool name
-  /// (e.g. model said {"action": "execute_command", "command": "list_agents"}),
-  /// re-map to the correct tool.
-  /// </summary>
-  private static string ResolveWrappedTool(string tool, Dictionary<string, object?> paramsDict)
-  {
-    if (tool != "execute")
-      return tool;
-
-    var cmd = paramsDict.GetValueOrDefault("command")?.ToString();
-    if (string.IsNullOrEmpty(cmd))
-      return tool;
-
-    var normalizedCmd = NormalizeTool(cmd);
-    if (!s_validTools.Contains(normalizedCmd) || normalizedCmd == "execute")
-      return tool;
-
-    // The "command" is actually a tool name — re-map
-    paramsDict.Remove("command");
-    return normalizedCmd;
-  }
-
-  private static void NormalizeExecuteParams(Dictionary<string, object?> p)
-  {
-    // Map common agent_id aliases
-    foreach (var alias in new[] { "target_agent_name", "agent_name", "agent", "target", "hostname" })
-    {
-      if (!p.ContainsKey("agent_id") && p.TryGetValue(alias, out var v))
-      {
-        p["agent_id"] = v;
-        p.Remove(alias);
-        break;
-      }
-    }
   }
 
   /// <summary>
@@ -1001,28 +1044,5 @@ Respond with ONLY a JSON object: {""intent"": ""<category>"", ""confidence"": <0
     return result.Trim();
   }
 
-  /// <summary>
-  /// Strip markdown code fences (```json ... ``` or ``` ... ```) from the model output.
-  /// Extracts the content inside the first code block if present.
-  /// </summary>
-  private static string StripCodeFences(string response)
-  {
-    // Match ```json\n...\n``` or ```\n...\n```
-    var match = Regex.Match(response, @"```(?:json)?\s*\n?([\s\S]*?)\n?\s*```");
-    if (match.Success)
-      return match.Groups[1].Value.Trim();
-
-    return response;
-  }
-
   private record ParsedStep(string Tool, Dictionary<string, object?> Params, string? BatchId, string Reasoning, string ThinkingContent);
-
-  // OpenAI-compatible /v1/chat/completions response shape (llama-server / vLLM / etc.)
-  private record ChatCompletionResponse(
-      [property: System.Text.Json.Serialization.JsonPropertyName("choices")] List<ChatChoice>? Choices);
-  private record ChatChoice(
-      [property: System.Text.Json.Serialization.JsonPropertyName("message")] ChatMessage? Message);
-  private record ChatMessage(
-      [property: System.Text.Json.Serialization.JsonPropertyName("role")] string? Role,
-      [property: System.Text.Json.Serialization.JsonPropertyName("content")] string? Content);
 }

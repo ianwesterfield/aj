@@ -170,7 +170,6 @@ MEMORY_API_URL = os.getenv("MEMORY_API_URL", "http://memory_api:8000")
 EXTRACTOR_API_URL = os.getenv("EXTRACTOR_API_URL", "http://extractor_api:8002")
 ORCHESTRATOR_API_URL = os.getenv("ORCHESTRATOR_API_URL", "http://orchestrator_api:8004")
 EXECUTOR_API_URL = os.getenv("EXECUTOR_API_URL", "http://executor_api:8005")
-PRAGMATICS_API_URL = os.getenv("PRAGMATICS_API_URL", "http://pragmatics_api:8001")
 
 # FunnelCloud tray app HTTP listener for event forwarding (Docker -> host)
 # Uses host.docker.internal on Windows/Mac Docker Desktop
@@ -891,9 +890,13 @@ async def _orchestrate_task(
                 return final_context, streamed_content, execution_occurred
 
     except Exception as e:
-        print(f"[aj] Orchestrator streaming error: {e}")
+        # httpx timeout exceptions stringify to "" - fall back to the class name
+        err = str(e).strip() or type(e).__name__
+        print(f"[aj] Orchestrator streaming error: {err}")
         await __event_emitter__(
-            create_error_dict(str(e)[:30], LogCategory.FILTER, done=True)
+            create_error_dict(
+                f"Orchestrator unreachable: {err[:60]}", LogCategory.FILTER, done=True
+            )
         )
         return None, "", False
 
@@ -1326,22 +1329,22 @@ async def _save_to_memory(
                     )
                 break
 
-        # Extract facts via pragmatics layer (LLM-based extraction)
+        # Extract facts via the orchestrator (LLM-based, schema-enforced)
         facts = []
         if user_text and len(user_text.strip()) > 10:
             try:
                 print(
-                    f"[aj] Calling pragmatics at {PRAGMATICS_API_URL}/api/pragmatics/extract-facts-storage"
+                    f"[aj] Calling orchestrator at {ORCHESTRATOR_API_URL}/api/orchestrate/extract-facts"
                 )
                 resp = requests.post(
-                    f"{PRAGMATICS_API_URL}/api/pragmatics/extract-facts-storage",
+                    f"{ORCHESTRATOR_API_URL}/api/orchestrate/extract-facts",
                     json={"text": user_text},
-                    timeout=120,  # First call may cold-load the model
+                    timeout=120,
                 )
-                print(f"[aj] Pragmatics responded: status={resp.status_code}")
+                print(f"[aj] Fact extraction responded: status={resp.status_code}")
                 if resp.status_code == 200:
                     resp_json = resp.json()
-                    print(f"[aj] Pragmatics response body: {resp_json}")
+                    print(f"[aj] Fact extraction response body: {resp_json}")
                     facts = resp_json.get("facts", [])
                     if facts:
                         print(f"[aj] Extracted {len(facts)} facts for memory")
@@ -1350,7 +1353,7 @@ async def _save_to_memory(
                         return False  # Nothing worth saving
                 else:
                     print(
-                        f"[aj] Pragmatics error: {resp.status_code} {resp.text[:200]}"
+                        f"[aj] Fact extraction error: {resp.status_code} {resp.text[:200]}"
                     )
                     return False  # Don't save verbatim on extraction failure
             except Exception as e:
@@ -1776,7 +1779,7 @@ class Filter:
                     for r in search_results
                 ]
 
-            # Save to memory (extracts facts via pragmatics, stores in Qdrant)
+            # Save to memory (extracts facts via orchestrator LLM, stores in Qdrant)
             # Do this for all messages - fact extraction decides what's worth storing
             if user_text and len(user_text.strip()) > 5:
                 saved = await _save_to_memory(

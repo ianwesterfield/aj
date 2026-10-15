@@ -50,13 +50,25 @@ public class OrchestratorController : ControllerBase
   }
 
   /// <summary>
-  /// Classify user intent using the pragmatics service.
+  /// Classify user intent via the LLM.
   /// </summary>
   [HttpPost("classify")]
   public async Task<ActionResult<ClassifyResponse>> Classify(
       [FromBody] ClassifyRequest request)
   {
     var result = await _reasoning.ClassifyIntentAsync(request.Text, request.Context);
+
+    return Ok(result);
+  }
+
+  /// <summary>
+  /// Extract memory-worthy facts from user text (replaces the pragmatics service).
+  /// </summary>
+  [HttpPost("extract-facts")]
+  public async Task<ActionResult<ExtractFactsResponse>> ExtractFacts(
+      [FromBody] ExtractFactsRequest request)
+  {
+    var result = await _reasoning.ExtractFactsAsync(request.Text);
 
     return Ok(result);
   }

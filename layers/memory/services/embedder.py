@@ -1,22 +1,46 @@
 """
 Embedding Service
 
-Generates 768-dim semantic embeddings using SentenceTransformers.
-I use all-mpnet-base-v2 - good balance of quality and speed.
+Generates semantic embeddings via an OpenAI-compatible llama.cpp embedding
+server (Qwen3-Embedding-0.6B by default, 1024-dim, L2 normalized — so COSINE
+= DOT product). The model runs on the WSL host GPU alongside the main LLM;
+this service stays torch-free.
 
-The embeddings are normalized, so COSINE = DOT product (same ordering).
+Env vars:
+  EMBEDDING_BASE_URL (default http://localhost:8082)
+  EMBEDDING_MODEL    (default qwen3-embedding-0.6b)
 
 Key functions:
     embed(text) - embed a single string
     embed_messages(messages) - embed a full conversation with role prefixes
 """
 
-from sentence_transformers import SentenceTransformer
-import json
-from typing import List, Any
+import math
+import os
+from typing import List
 
-# Load model once at import time
-_model = SentenceTransformer("all-mpnet-base-v2")
+import requests
+
+_session = requests.Session()
+
+
+def _embed_remote(text: str) -> list[float]:
+    base_url = os.getenv("EMBEDDING_BASE_URL", "http://localhost:8082").rstrip("/")
+    model = os.getenv("EMBEDDING_MODEL", "qwen3-embedding-0.6b")
+
+    resp = _session.post(
+        f"{base_url}/v1/embeddings",
+        json={"model": model, "input": text},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    vec = resp.json()["data"][0]["embedding"]
+
+    # Normalize so COSINE and DOT give identical ordering
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm > 0:
+        vec = [v / norm for v in vec]
+    return vec
 
 
 def _extract_text_from_content(content: List[dict] | str) -> str:
@@ -71,10 +95,8 @@ def embed_messages(messages: List[dict]) -> list[float]:
     if not combined_text.strip():
         combined_text = "[empty conversation]"
     
-    vec = _model.encode(combined_text, normalize_embeddings=True)
-    return vec.tolist()
+    return _embed_remote(combined_text)
 
 def embed(text: str) -> list[float]:
-    """Embed a single string into 768 dimensions. Low-level version—use embed_messages() for conversations."""
-    vec = _model.encode(text, normalize_embeddings=True)
-    return vec.tolist()
+    """Embed a single string. Low-level version—use embed_messages() for conversations."""
+    return _embed_remote(text)

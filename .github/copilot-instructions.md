@@ -39,19 +39,19 @@ Intermediate training checkpoints (e.g. step-28000) are intentionally deleted.
 
 ## Repo layout cheat sheet
 
-| Path                          | Purpose                                                           |
-| ----------------------------- | ----------------------------------------------------------------- |
-| `layers/orchestrator-dotnet/` | .NET 9 orchestrator (reasoning engine, API, tests)                |
-| `layers/pragmatics/`          | Intent classification + entity extraction (DistilBERT/spaCy)      |
-| `layers/memory/`              | Qdrant-backed semantic memory                                     |
-| `layers/extractor/`           | PDF / image / audio extractors                                    |
-| `layers/agents/FunnelCloud/`  | Distributed execution agents                                      |
-| `layers/shared/`              | Shared helpers incl. `wait-for-llm.sh`                            |
-| `filters/`                    | Open-WebUI Python filter (IRON GATE, training capture)            |
-| `training/`                   | QLoRA pipeline, datasets, upload scripts                          |
-| `scripts/`                    | Deploy, build, smoke-test, llama-server lifecycle                 |
-| `tests/`                      | Python unit + e2e tests                                           |
-| `secrets/`                    | Local-only secrets + scratch docs (git-ignored sensitive content) |
+| Path                          | Purpose                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `layers/orchestrator-dotnet/` | .NET 10 orchestrator (reasoning engine, API, MCP facade, tests)              |
+| `layers/pragmatics/`          | DEPRECATED — folded into the orchestrator (`/api/orchestrate/extract-facts`) |
+| `layers/memory/`              | Qdrant-backed semantic memory (Qwen3 embeddings via llama-server)            |
+| `layers/extractor/`           | PDF / image / audio extractors (remote VLM + faster-whisper)                 |
+| `layers/agents/FunnelCloud/`  | Distributed execution agents                                                 |
+| `layers/shared/`              | Shared helpers incl. `wait-for-llm.sh`                                       |
+| `filters/`                    | Open-WebUI Python filter (IRON GATE, training capture)                       |
+| `training/`                   | QLoRA pipeline, datasets, upload scripts                                     |
+| `scripts/`                    | Deploy, build, smoke-test, llama-server lifecycle                            |
+| `tests/`                      | Python unit + e2e tests                                                      |
+| `secrets/`                    | Local-only secrets + scratch docs (git-ignored sensitive content)            |
 
 ## House rules for AI changes
 

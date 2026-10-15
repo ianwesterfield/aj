@@ -1,5 +1,8 @@
 using AJ.Orchestrator.Abstractions.Services;
 using AJ.Orchestrator.Domain.Services;
+using Microsoft.Extensions.AI;
+using OpenAI;
+using System.ClientModel;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -7,23 +10,29 @@ var builder = WebApplication.CreateBuilder(args);
 // Configuration
 builder.Services.AddOptions();
 
+// LLM chat client (OpenAI-compatible llama.cpp llama-server endpoint).
+// Env var names keep OLLAMA_* aliases for backwards compatibility.
+var llmUrl = (builder.Configuration["Llm:Url"]
+    ?? Environment.GetEnvironmentVariable("LLM_BASE_URL")
+    ?? Environment.GetEnvironmentVariable("OLLAMA_BASE_URL")
+    ?? "http://localhost:8081").TrimEnd('/');
+var llmModel = builder.Configuration["Llm:Model"]
+    ?? Environment.GetEnvironmentVariable("LLM_MODEL")
+    ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL")
+    ?? "bonsai-2-27b";
+
+builder.Services.AddSingleton<IChatClient>(_ =>
+    new OpenAIClient(
+        new ApiKeyCredential("sk-local-llamacpp"),
+        new OpenAIClientOptions
+        {
+            Endpoint = new Uri($"{llmUrl}/v1"),
+            NetworkTimeout = TimeSpan.FromMinutes(5)
+        })
+    .GetChatClient(llmModel)
+    .AsIChatClient());
+
 // HTTP clients for external services
-// Named "ollama" is kept for backwards compat in any consumers; ReasoningEngine
-// uses an unnamed client and reads LLM_BASE_URL / OLLAMA_BASE_URL from env.
-builder.Services.AddHttpClient("ollama", c =>
-{
-    c.BaseAddress = new Uri(
-        builder.Configuration["Llm:Url"]
-        ?? builder.Configuration["Ollama:Url"]
-        ?? "http://localhost:8081");
-    c.Timeout = TimeSpan.FromMinutes(5);
-});
-
-builder.Services.AddHttpClient("pragmatics", c =>
-{
-    c.BaseAddress = new Uri(builder.Configuration["Pragmatics:Url"] ?? "http://localhost:8091");
-});
-
 builder.Services.AddHttpClient("funnel", c =>
 {
     c.BaseAddress = new Uri(builder.Configuration["FunnelCloud:Url"] ?? "http://localhost:41421");
@@ -58,7 +67,12 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddOpenApi();
+
+// MCP facade: expose FunnelCloud agents as MCP tools over streamable HTTP at /mcp
+builder.Services.AddMcpServer()
+    .WithHttpTransport()
+    .WithToolsFromAssembly();
 
 // CORS for Open-WebUI integration
 builder.Services.AddCors(options =>
@@ -88,12 +102,12 @@ if (skillExecutor is SkillExecutor executor)
 // Configure the HTTP request pipeline
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapOpenApi();
 }
 
 app.UseCors();
 app.MapControllers();
+app.MapMcp("/mcp");
 
 // Health endpoint
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "orchestrator-dotnet" }));

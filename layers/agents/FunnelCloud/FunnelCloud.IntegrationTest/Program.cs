@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Grpc.Net.Client;
-using FunnelCloud.Grpc;
+using FunnelCloud.Agent.Grpc;
 
 Console.WriteLine("=== FunnelCloud Integration Test ===\n");
 

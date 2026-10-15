@@ -3,14 +3,12 @@ Extractor Service - Media to Text Conversion
 
 Converts various media types to searchable text chunks:
   - Text/Markdown: Chunk by headings or fixed size
-  - Images: LLaVA/Florence-2 vision model descriptions
-  - Audio: Whisper speech-to-text transcription
+  - Images: Described by the shared llama-server VLM (Bonsai mmproj)
+  - Audio: faster-whisper speech-to-text transcription
   - PDF: PyMuPDF text extraction + chunking
 
 Each extraction produces chunks with metadata for storage/embedding
 (typically in Qdrant vector database).
-
-Startup: Preloads vision model for sub-second first-request latency.
 """
 
 import os

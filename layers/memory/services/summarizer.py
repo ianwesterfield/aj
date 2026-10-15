@@ -1,64 +1,63 @@
 """
 Summarizer
 
-Generates summaries of stored memories. Tries local transformers first (no
-network), then HuggingFace Inference API if I have HF_TOKEN, then falls back
-to just grabbing the first couple sentences.
+Generates summaries of stored memories via the local llama.cpp llama-server
+(OpenAI-compatible chat endpoint). Falls back to a heuristic first-sentences
+summary if the LLM is unreachable. Torch-free.
 
 Env vars:
-  - SUMMARY_MODEL (default: sshleifer/distilbart-cnn-12-6)
-  - SUMMARY_DEVICE ("cpu" or GPU index)
-  - HF_TOKEN (optional, for HF Inference API)
+  - LLM_BASE_URL (default: http://localhost:8081)
+  - LLM_MODEL    (default: bonsai-2-27b)
 """
 
 import os
 import re
-from typing import Optional
 
-_hf_client = None
-_pipeline = None
+import requests
 
-
-def _get_hf_token() -> Optional[str]:
-    """Get HuggingFace token from env var or secrets file."""
-    token = os.getenv("HF_TOKEN")
-    if not token:
-        token_file = os.getenv("HF_TOKEN_FILE")
-        if token_file and os.path.exists(token_file):
-            with open(token_file, "r") as f:
-                token = f.read().strip()
-    return token
+_session = requests.Session()
 
 
-def _init_backends() -> None:
-    """Lazy init for summarization backends. Sets up local pipeline and/or HF client."""
-    global _hf_client, _pipeline
-    if _hf_client is None:
-        try:
-            from huggingface_hub import InferenceClient
+def _summarize_llm(text: str, max_words: int) -> str | None:
+    """Summarize via the local llama-server. Returns None on any failure."""
+    base_url = os.getenv("LLM_BASE_URL", "http://localhost:8081").rstrip("/")
+    model = os.getenv("LLM_MODEL", "bonsai-2-27b")
 
-            token = _get_hf_token()
-            model_id = os.getenv("SUMMARY_MODEL", "sshleifer/distilbart-cnn-12-6")
-            _hf_client = InferenceClient(model=model_id, token=token) if token else None
-        except Exception as e:
-            print(f"HF Inference client unavailable: {e}")
-            _hf_client = None
-    if _pipeline is None:
-        try:
-            from transformers import pipeline
-
-            model_id = os.getenv("SUMMARY_MODEL", "sshleifer/distilbart-cnn-12-6")
-            device = 0 if os.getenv("SUMMARY_DEVICE", "cpu") != "cpu" else -1
-            _pipeline = pipeline("summarization", model=model_id, device=device)
-        except Exception as e:
-            print(f"Local summarization pipeline unavailable: {e}")
-            _pipeline = None
+    try:
+        resp = _session.post(
+            f"{base_url}/v1/chat/completions",
+            json={
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You summarize text. Reply with ONLY the summary - no preamble.",
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Summarize the key personal facts, dates, names, and "
+                            f"preferences in {max_words} words or fewer:\n\n{text}"
+                        ),
+                    },
+                ],
+                "max_tokens": max(64, int(max_words * 2)),
+                "temperature": 0.1,
+            },
+            timeout=60,
+        )
+        resp.raise_for_status()
+        out = resp.json()["choices"][0]["message"]["content"]
+        return out.strip() or None
+    except Exception as e:
+        print(f"[summarizer] LLM summarization failed: {e}")
+        return None
 
 
 def summarize(text: str, max_words: int = 60) -> str:
     """
-    Summarize text. Tries local pipeline first, then HF API, then just grabs
-    the first couple sentences if all else fails.
+    Summarize text. Tries the local llama-server first, then falls back to
+    grabbing the first couple sentences.
     """
     print(
         f"[summarizer] summarize() called, text length={len(text or '')}, max_words={max_words}"
@@ -68,48 +67,17 @@ def summarize(text: str, max_words: int = 60) -> str:
         print("[summarizer] Empty text, returning empty string")
         return ""
 
-    _init_backends()
-
-    # Prefer local pipeline when available
-    if _pipeline is not None:
-        print("[summarizer] Using local transformers pipeline")
-        try:
-            # Control length roughly with word count, map to tokens
-            max_tokens = max(32, min(128, int(max_words * 1.6)))
-            print(f"[summarizer] Running pipeline with max_new_tokens={max_tokens}")
-            result = _pipeline(text, max_new_tokens=max_tokens, do_sample=False)
-            if isinstance(result, list) and result:
-                out = result[0].get("summary_text", "")
-                if out:
-                    print(
-                        f"[summarizer] Pipeline returned summary: {out[:80]}..."
-                        if len(out) > 80
-                        else f"[summarizer] Pipeline returned summary: {out}"
-                    )
-                    return out.strip()
-        except Exception as e:
-            print(f"[summarizer] Local summarization failed: {e}")
-
-    # Try HF Inference API
-    if _hf_client is not None:
-        print("[summarizer] Using HF Inference API")
-        try:
-            prompt = (
-                f"Summarize the key personal facts, dates, names, and preferences succinctly (<= {max_words} words).\n\n"
-                f"Text:\n{text}\n\nSummary:"
-            )
-            out = _hf_client.text_generation(
-                prompt=prompt, max_new_tokens=128, temperature=0.1
-            )
-            print(f"[summarizer] HF API returned summary: {(out or '')[:80]}")
-            return (out or "").strip()
-        except Exception as e:
-            print(f"[summarizer] HF summarization failed: {e}")
+    out = _summarize_llm(text, max_words)
+    if out:
+        print(
+            f"[summarizer] LLM summary: {out[:80]}..."
+            if len(out) > 80
+            else f"[summarizer] LLM summary: {out}"
+        )
+        return out
 
     # Fallback: take first sentences and trim to max_words
     print("[summarizer] Using heuristic fallback")
-    import re
-
     sentences = re.split(r"(?<=[.!?])\s+", text)
     summary = " ".join(sentences[:2])
     words = summary.split()

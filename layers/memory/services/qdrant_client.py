@@ -2,8 +2,8 @@
 Qdrant Client
 
 My singleton client for Qdrant. Connects lazily on first use and keeps
-the connection alive. The collection is 768-dim COSINE (matches my
-all-mpnet-base-v2 embeddings).
+the connection alive. The collection dims are env-driven (EMBED_DIM,
+default 1024 — matches Qwen3-Embedding-0.6B).
 
 Includes retry logic for transient connection failures.
 
@@ -80,11 +80,11 @@ def _ensure_collection() -> None:
 
 
 def _create_collection(client: QdrantClient, collection_name: str) -> None:
-    """Create a new collection with 768-dim COSINE vectors."""
+    """Create a new collection. Dims come from EMBED_DIM (default 1024 for Qwen3-Embedding-0.6B)."""
     client.recreate_collection(
         collection_name=collection_name,
         vectors_config=models.VectorParams(
-            size=768,
+            size=int(os.getenv("EMBED_DIM", "1024")),
             distance=models.Distance.COSINE,
         ),
     )

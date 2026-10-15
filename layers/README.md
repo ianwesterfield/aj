@@ -4,44 +4,45 @@ This directory contains the Python and .NET microservices that make up AJ's back
 
 ## Services Overview
 
-| Service | Port | Technology | Purpose |
-|---------|------|------------|---------|
-| [orchestrator-dotnet/](#orchestrator-net-9) | 8004 | .NET 9, gRPC | Reasoning engine, skill execution, agent dispatch |
-| [pragmatics/](#pragmatics) | 8001 | FastAPI, DistilBERT, spaCy | Intent classification, entity extraction |
-| [memory/](#memory) | 8000 | FastAPI, Qdrant, sentence-transformers | Semantic memory storage & recall |
-| [extractor/](#extractor) | 8002 | FastAPI, LLaVA, Whisper | PDF/image/audio extraction |
-| [agents/FunnelCloud/](#funnelcloud-agents) | 41235 | .NET 8, gRPC | Distributed command execution |
+| Service                                      | Port  | Technology                                | Purpose                                                    |
+| -------------------------------------------- | ----- | ----------------------------------------- | ---------------------------------------------------------- |
+| [orchestrator-dotnet/](#orchestrator-net-10) | 8004  | .NET 10, gRPC, MCP                        | Reasoning, classification, fact extraction, agent dispatch |
+| [memory/](#memory)                           | 8000  | FastAPI, Qdrant, Qwen3-Embedding (remote) | Semantic memory storage & recall                           |
+| [extractor/](#extractor)                     | 8002  | FastAPI, llama-server VLM, faster-whisper | PDF/image/audio extraction                                 |
+| [agents/FunnelCloud/](#funnelcloud-agents)   | 41235 | .NET 10, gRPC                             | Distributed command execution                              |
+| pragmatics/                                  | —     | DEPRECATED                                | Folded into orchestrator `/api/orchestrate/extract-facts`  |
 
 ---
 
-## Orchestrator (.NET 9)
+## Orchestrator (.NET 10)
 
 **Path**: `orchestrator-dotnet/`  
 **Port**: 8004  
 **Active**: ✅ Yes (production)
 
 The reasoning engine that coordinates task execution. Uses a two-tier skill system:
+
 - **Tier 1**: YAML skills execute deterministically (no LLM)
 - **Tier 2**: LLM reasoning with SKILL.md context injection
 
 ### Key Files
 
-| File | Purpose |
-|------|---------|
-| `AJ.Orchestrator.API/Controllers/OrchestratorController.cs` | REST endpoints |
-| `AJ.Orchestrator.Domain/Services/ReasoningEngine.cs` | LLM reasoning loop |
-| `AJ.Orchestrator.Domain/Services/SkillExecutor.cs` | YAML skill matching & execution |
-| `AJ.Orchestrator.Domain/Services/AgentDiscoveryService.cs` | FunnelCloud discovery |
-| `AJ.Orchestrator.Domain/Services/GrpcAgentClient.cs` | Task execution via gRPC |
+| File                                                        | Purpose                         |
+| ----------------------------------------------------------- | ------------------------------- |
+| `AJ.Orchestrator.API/Controllers/OrchestratorController.cs` | REST endpoints                  |
+| `AJ.Orchestrator.Domain/Services/ReasoningEngine.cs`        | LLM reasoning loop              |
+| `AJ.Orchestrator.Domain/Services/SkillExecutor.cs`          | YAML skill matching & execution |
+| `AJ.Orchestrator.Domain/Services/AgentDiscoveryService.cs`  | FunnelCloud discovery           |
+| `AJ.Orchestrator.Domain/Services/GrpcAgentClient.cs`        | Task execution via gRPC         |
 
 ### API Endpoints
 
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| POST | `/api/orchestrate/classify` | Classify intent (calls pragmatics) |
-| POST | `/api/orchestrate/run-task` | Execute task (SSE stream) |
-| GET | `/api/orchestrate/agents` | List discovered agents |
-| GET | `/api/orchestrate/health` | Health check |
+| Method | Endpoint                    | Purpose                            |
+| ------ | --------------------------- | ---------------------------------- |
+| POST   | `/api/orchestrate/classify` | Classify intent (calls pragmatics) |
+| POST   | `/api/orchestrate/run-task` | Execute task (SSE stream)          |
+| GET    | `/api/orchestrate/agents`   | List discovered agents             |
+| GET    | `/api/orchestrate/health`   | Health check                       |
 
 ---
 
@@ -54,28 +55,28 @@ Natural language understanding: intent classification, entity extraction, fact s
 
 ### Models
 
-| Model | Location | Purpose |
-|-------|----------|---------|
-| DistilBERT 4-class | `/app/distilbert_intent/` | Intent classification (casual/save/recall/task) |
-| spaCy en_core_web_sm | Lazy-loaded | Named entity recognition |
+| Model                | Location                  | Purpose                                         |
+| -------------------- | ------------------------- | ----------------------------------------------- |
+| DistilBERT 4-class   | `/app/distilbert_intent/` | Intent classification (casual/save/recall/task) |
+| spaCy en_core_web_sm | Lazy-loaded               | Named entity recognition                        |
 
 ### API Endpoints
 
-| Endpoint | Method | Response |
-|----------|--------|----------|
-| `/api/pragmatics/classify` | POST | `{intent, confidence, all_probs}` |
-| `/api/pragmatics/classify-with-context` | POST | Intent with conversation context |
-| `/api/pragmatics/entities` | POST | `{names[], orgs[], dates[], emails[], ...}` |
-| `/api/pragmatics/extract-facts-storage` | POST | Memory-worthy facts for storage |
+| Endpoint                                | Method | Response                                    |
+| --------------------------------------- | ------ | ------------------------------------------- |
+| `/api/pragmatics/classify`              | POST   | `{intent, confidence, all_probs}`           |
+| `/api/pragmatics/classify-with-context` | POST   | Intent with conversation context            |
+| `/api/pragmatics/entities`              | POST   | `{names[], orgs[], dates[], emails[], ...}` |
+| `/api/pragmatics/extract-facts-storage` | POST   | Memory-worthy facts for storage             |
 
 ### Intent Classes
 
-| ID | Intent | Description |
-|----|--------|-------------|
-| 0 | `casual` | Greetings, general chat |
-| 1 | `save` | "Remember this..." |
-| 2 | `recall` | "What do you remember about..." |
-| 3 | `task` | Code execution, workspace operations |
+| ID  | Intent   | Description                          |
+| --- | -------- | ------------------------------------ |
+| 0   | `casual` | Greetings, general chat              |
+| 1   | `save`   | "Remember this..."                   |
+| 2   | `recall` | "What do you remember about..."      |
+| 3   | `task`   | Code execution, workspace operations |
 
 ### Retraining
 
@@ -104,21 +105,22 @@ Semantic vector storage using Qdrant for long-term memory persistence.
 
 ### API Endpoints
 
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/memory/save` | POST | Store conversation with facts |
-| `/api/memory/search` | POST | Semantic search by query |
-| `/api/memory/summaries` | POST | Get memory summaries |
-| `/api/agent` | GET | Serve AJ filter plugin source |
-| `/health` | GET | Health check |
+| Endpoint                | Method | Purpose                       |
+| ----------------------- | ------ | ----------------------------- |
+| `/api/memory/save`      | POST   | Store conversation with facts |
+| `/api/memory/search`    | POST   | Semantic search by query      |
+| `/api/memory/summaries` | POST   | Get memory summaries          |
+| `/api/agent`            | GET    | Serve AJ filter plugin source |
+| `/health`               | GET    | Health check                  |
 
 ### Request Schemas
 
 **SaveRequest**:
+
 ```json
 {
   "user_id": "string",
-  "messages": [{"role": "user", "content": "..."}],
+  "messages": [{ "role": "user", "content": "..." }],
   "facts": ["fact1", "fact2"],
   "workspace_context": "optional",
   "metadata": {}
@@ -126,6 +128,7 @@ Semantic vector storage using Qdrant for long-term memory persistence.
 ```
 
 **SearchRequest**:
+
 ```json
 {
   "user_id": "string",
@@ -145,20 +148,20 @@ Media processing for PDF, images, and audio files.
 
 ### Supported Formats
 
-| Type | Handler | Technology |
-|------|---------|------------|
-| Text/Markdown | `chunker.py` | Fixed-size + heading-aware chunking |
-| Images | `image_extractor.py` | LLaVA-1.5-7B (4-bit) or Florence-2 |
-| Audio | `audio_extractor.py` | OpenAI Whisper (configurable size) |
-| PDF | `pdf_extractor.py` | PyMuPDF (fitz) |
+| Type          | Handler              | Technology                          |
+| ------------- | -------------------- | ----------------------------------- |
+| Text/Markdown | `chunker.py`         | Fixed-size + heading-aware chunking |
+| Images        | `image_extractor.py` | LLaVA-1.5-7B (4-bit) or Florence-2  |
+| Audio         | `audio_extractor.py` | OpenAI Whisper (configurable size)  |
+| PDF           | `pdf_extractor.py`   | PyMuPDF (fitz)                      |
 
 ### API Endpoints
 
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/extract` | POST | Extract from base64 content |
-| `/api/extract/file` | POST | Extract from uploaded file |
-| `/health` | GET | Health check |
+| Endpoint            | Method | Purpose                     |
+| ------------------- | ------ | --------------------------- |
+| `/api/extract`      | POST   | Extract from base64 content |
+| `/api/extract/file` | POST   | Extract from uploaded file  |
+| `/health`           | GET    | Health check                |
 
 ### Environment Variables
 

@@ -6,7 +6,7 @@
 #           docker push <hub>/aj-extractor-base:latest
 #
 # This image rarely changes (only when requirements.txt is updated)
-# WARNING: This is the largest base (~4GB with torch + CUDA libs)
+# Slim: no torch/transformers — vision is remote, audio uses CTranslate2
 # =============================================================================
 
 FROM python:3.11-slim
@@ -20,8 +20,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Python packages (the expensive layer - torch, transformers, etc.)
+# Python packages (the expensive layer)
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# CTranslate2 (faster-whisper) finds cuBLAS/cuDNN from the pip wheels
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib
 
 # Base image stops here - no application code
