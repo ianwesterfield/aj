@@ -1,3 +1,16 @@
 bin
 obj
 .vs
+
+# secrets & private keys - never commit
+secrets/
+layers/agents/FunnelCloud/certs/
+
+# build/publish output
+publish*/
+
+# ML models & training output
+*.safetensors
+optimizer.pt
+checkpoint-*/
+layers/pragmatics/static/*_output/
