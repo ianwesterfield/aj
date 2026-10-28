@@ -183,12 +183,18 @@ services:
       - OLLAMA_MODEL=${LLM_MODEL:-bonsai-2-27b}
       # FunnelCloud agent discovery (use WSL gateway IP to reach Windows host)
       - FunnelCloud__Url=http://172.25.224.1:41421
+      - FUNNEL_CLIENT_CERT_PATH=/run/funnelcloud/orchestrator.pfx
+      - FUNNEL_CLIENT_CERT_PASSWORD_FILE=/run/funnelcloud/pfx-password
+      - FUNNEL_CA_PATH=/run/funnelcloud/ca.crt
       # Gossip seed for cross-subnet agent discovery
       - FunnelCloud__GossipSeedHost=192.168.10.166
       # Skills paths (mounted volume)
       - Skills__Paths__0=/skills
     volumes:
       - ./skills:/skills:ro
+      - ./secrets/funnelcloud/orchestrator.pfx:/run/funnelcloud/orchestrator.pfx:ro
+      - ./secrets/funnelcloud/pfx-password:/run/funnelcloud/pfx-password:ro
+      - ./secrets/funnelcloud/ca.crt:/run/funnelcloud/ca.crt:ro
     depends_on:
       memory_api:
         condition: service_started

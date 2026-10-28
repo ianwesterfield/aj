@@ -28,6 +28,7 @@ public class GrpcServerHost : BackgroundService
   private readonly TaskExecutor _executor;
   private readonly IAgentEventPublisher _events;
   private readonly int _port;
+  private readonly string _caFingerprint;
   private IHost? _host;
 
   public GrpcServerHost(
@@ -36,12 +37,24 @@ public class GrpcServerHost : BackgroundService
       TaskExecutor executor,
       IAgentEventPublisher events,
       int? port = null)
+        : this(logger, capabilities, executor, events, port, TrustConfig.CaFingerprint)
+  {
+  }
+
+  internal GrpcServerHost(
+    ILogger<GrpcServerHost> logger,
+    AgentCapabilities capabilities,
+    TaskExecutor executor,
+    IAgentEventPublisher events,
+    int? port,
+    string caFingerprint)
   {
     _logger = logger;
     _capabilities = capabilities;
     _executor = executor;
     _events = events;
     _port = port ?? TrustConfig.GrpcPort;
+    _caFingerprint = caFingerprint;
   }
 
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -52,8 +65,10 @@ public class GrpcServerHost : BackgroundService
     {
       // Load agent certificate
       var certPath = Environment.GetEnvironmentVariable("FUNNEL_CERT_PATH");
-      var certPassword = Environment.GetEnvironmentVariable("FUNNEL_CERT_PASSWORD")
-          ?? TrustConfig.DefaultCertPassword;
+      var passwordFile = Environment.GetEnvironmentVariable("FUNNEL_CERT_PASSWORD_FILE");
+      var certPassword = string.IsNullOrEmpty(passwordFile)
+        ? Environment.GetEnvironmentVariable("FUNNEL_CERT_PASSWORD")
+        : File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
 
       if (string.IsNullOrEmpty(certPath))
       {
@@ -64,27 +79,35 @@ public class GrpcServerHost : BackgroundService
             _capabilities.AgentId ?? "dev-workstation",
             "agent.pfx");
 
-        if (!File.Exists(certPath))
-        {
-          _logger.LogWarning(
-              "No certificate found. Set FUNNEL_CERT_PATH or run New-AgentCertificate.ps1. " +
-              "Starting in INSECURE mode (no mTLS).");
-          await RunInsecure(stoppingToken);
-          return;
-        }
       }
+
+      if (!File.Exists(certPath))
+        throw new FileNotFoundException("Agent certificate not found. Set FUNNEL_CERT_PATH.", certPath);
+
+      if (string.IsNullOrEmpty(certPassword))
+        throw new InvalidOperationException("Set FUNNEL_CERT_PASSWORD or FUNNEL_CERT_PASSWORD_FILE to load the agent certificate.");
 
       var certificate = LoadCertificate(certPath, certPassword);
       if (certificate == null)
       {
-        _logger.LogError("Failed to load certificate from {Path}", certPath);
-        return;
+        throw new InvalidOperationException($"Failed to load agent certificate from {certPath}");
       }
 
-      _logger.LogInformation("Loaded certificate: {Subject}", certificate.Subject);
+      using var serverCertificate = certificate;
+      var caPath = Environment.GetEnvironmentVariable("FUNNEL_CA_PATH")
+          ?? Path.Combine(Path.GetDirectoryName(certPath)!, "ca.crt");
+      using var trustedCa = X509CertificateLoader.LoadCertificateFromFile(caPath);
+      if (!string.Equals(ComputeSha256Fingerprint(trustedCa), _caFingerprint, StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException("The configured CA does not match the pinned FunnelCloud CA fingerprint.");
+
+      if (!HasValidChain(serverCertificate, null, trustedCa, "1.3.6.1.5.5.7.3.1"))
+        throw new InvalidOperationException("The agent certificate is not valid for server authentication under the pinned CA.");
+
+      var allowedClients = ParseClientFingerprints(Environment.GetEnvironmentVariable("FUNNEL_ALLOWED_CLIENT_SHA256"));
+      _logger.LogInformation("Loaded certificate: {Subject}", serverCertificate.Subject);
 
       // Build and run the gRPC host
-      _host = CreateHostBuilder(certificate).Build();
+      _host = CreateHostBuilder(serverCertificate, trustedCa, allowedClients).Build();
       await _host.RunAsync(stoppingToken);
     }
     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -98,57 +121,7 @@ public class GrpcServerHost : BackgroundService
     }
   }
 
-  private async Task RunInsecure(CancellationToken stoppingToken)
-  {
-    _logger.LogWarning("Running gRPC server WITHOUT mTLS - for development only!");
-
-    try
-    {
-      var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-      {
-        ContentRootPath = AppContext.BaseDirectory,
-        ApplicationName = "FunnelCloud.Agent"
-      });
-
-      // Disable hosting startup assemblies to avoid loading issues
-      builder.WebHost.UseSetting(WebHostDefaults.PreventHostingStartupKey, "true");
-
-      // Clear default logging and add console
-      builder.Logging.ClearProviders();
-      builder.Logging.AddConsole();
-
-      builder.Services.AddGrpc();
-      builder.Services.AddSingleton(_capabilities);
-      builder.Services.AddSingleton(_executor);
-      builder.Services.AddSingleton<IAgentEventPublisher>(_events);
-      builder.Services.AddSingleton<TaskServiceImpl>();
-
-      builder.WebHost.ConfigureKestrel(options =>
-      {
-        options.Listen(IPAddress.Any, _port, listenOptions =>
-        {
-          // HTTP/2 over cleartext (h2c) for gRPC without TLS
-          listenOptions.Protocols = HttpProtocols.Http2;
-        });
-      });
-
-      var app = builder.Build();
-      app.MapGrpcService<TaskServiceImpl>();
-
-      // Store reference for proper shutdown
-      _host = app;
-
-      _logger.LogInformation("gRPC server (INSECURE) listening on port {Port}", _port);
-      await app.RunAsync(stoppingToken);
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Failed to start insecure gRPC server on port {Port}", _port);
-      throw;
-    }
-  }
-
-  private IHostBuilder CreateHostBuilder(X509Certificate2 serverCertificate)
+  private IHostBuilder CreateHostBuilder(X509Certificate2 serverCertificate, X509Certificate2 trustedCa, HashSet<string> allowedClients)
   {
     return Host.CreateDefaultBuilder()
         .ConfigureWebHostDefaults(webBuilder =>
@@ -162,7 +135,8 @@ public class GrpcServerHost : BackgroundService
                         {
                           httpsOptions.ServerCertificate = serverCertificate;
                           httpsOptions.ClientCertificateMode = ClientCertificateMode.RequireCertificate;
-                          httpsOptions.ClientCertificateValidation = ValidateClientCertificate;
+                          httpsOptions.ClientCertificateValidation = (certificate, chain, errors) =>
+                            ValidateClientCertificate(certificate, chain, errors, trustedCa, allowedClients);
                         });
                     });
               });
@@ -190,44 +164,59 @@ public class GrpcServerHost : BackgroundService
   private bool ValidateClientCertificate(
       X509Certificate2 certificate,
       X509Chain? chain,
-      System.Net.Security.SslPolicyErrors sslPolicyErrors)
+      System.Net.Security.SslPolicyErrors sslPolicyErrors,
+      X509Certificate2 trustedCa,
+      HashSet<string> allowedClients)
   {
-    _logger.LogDebug("Validating client certificate: {Subject}", certificate.Subject);
+    var invalidErrors = System.Net.Security.SslPolicyErrors.RemoteCertificateNotAvailable |
+        System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch;
+    var accepted = (sslPolicyErrors & invalidErrors) == 0 &&
+      IsAuthorizedClientCertificate(certificate, chain, trustedCa, allowedClients);
+    if (!accepted)
+      _logger.LogWarning("Rejected untrusted or unauthorized client certificate");
+    return accepted;
+  }
 
-    // In production, we verify the certificate was signed by our CA
-    // by checking the CA fingerprint matches our pinned value
+  internal static bool IsAuthorizedClientCertificate(
+      X509Certificate2 certificate, X509Chain? presentedChain, X509Certificate2 trustedCa, HashSet<string> allowedClients)
+  {
+    return allowedClients.Contains(certificate.GetCertHashString(HashAlgorithmName.SHA256)) &&
+        HasValidChain(certificate, presentedChain, trustedCa, "1.3.6.1.5.5.7.3.2");
+  }
 
-    if (chain == null || chain.ChainElements.Count < 2)
+  internal static HashSet<string> ParseClientFingerprints(string? value)
+  {
+    var fingerprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var entry in (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
     {
-      _logger.LogWarning("Client certificate chain is incomplete");
-      return false;
+      var fingerprint = entry.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase) ? entry[7..] : entry;
+      fingerprint = fingerprint.Replace(":", "");
+      if (fingerprint.Length != 64 || !fingerprint.All(char.IsAsciiHexDigit))
+        throw new InvalidOperationException("FUNNEL_ALLOWED_CLIENT_SHA256 contains an invalid SHA-256 fingerprint.");
+      fingerprints.Add(fingerprint);
     }
+    if (fingerprints.Count == 0)
+      throw new InvalidOperationException("FUNNEL_ALLOWED_CLIENT_SHA256 must list authorized client certificate fingerprints.");
+    return fingerprints;
+  }
 
-    // Get the issuer (CA) certificate
-    var issuerCert = chain.ChainElements[^1].Certificate;
-    var issuerFingerprint = ComputeSha256Fingerprint(issuerCert);
-
-    _logger.LogDebug("Client cert issuer fingerprint: {Fingerprint}", issuerFingerprint);
-    _logger.LogDebug("Expected CA fingerprint: {Expected}", TrustConfig.CaFingerprint);
-
-    if (!string.Equals(issuerFingerprint, TrustConfig.CaFingerprint, StringComparison.OrdinalIgnoreCase))
-    {
-      _logger.LogWarning(
-          "Client certificate not signed by trusted CA. Expected: {Expected}, Got: {Actual}",
-          TrustConfig.CaFingerprint, issuerFingerprint);
+  internal static bool HasValidChain(X509Certificate2 certificate, X509Chain? presentedChain, X509Certificate2 trustedCa, string usage)
+  {
+    if (certificate.RawData.AsSpan().SequenceEqual(trustedCa.RawData) ||
+        !trustedCa.Extensions.OfType<X509BasicConstraintsExtension>().Any(extension => extension.CertificateAuthority) ||
+        !certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+            .Any(extension => extension.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == usage)))
       return false;
-    }
 
-    // Verify certificate is not expired
-    var now = DateTime.UtcNow;
-    if (certificate.NotBefore > now || certificate.NotAfter < now)
-    {
-      _logger.LogWarning("Client certificate is expired or not yet valid");
-      return false;
-    }
-
-    _logger.LogInformation("Client certificate validated: {Subject}", certificate.Subject);
-    return true;
+    using var chain = new X509Chain();
+    chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+    chain.ChainPolicy.CustomTrustStore.Add(trustedCa);
+    chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+    chain.ChainPolicy.ApplicationPolicy.Add(new Oid(usage));
+    if (presentedChain != null)
+      foreach (var element in presentedChain.ChainElements)
+        chain.ChainPolicy.ExtraStore.Add(element.Certificate);
+    return chain.Build(certificate);
   }
 
   private static string ComputeSha256Fingerprint(X509Certificate2 certificate)

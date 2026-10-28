@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AJ.Orchestrator.Abstractions\AJ.Orchestrator.Abstractions.csproj" />
+    <InternalsVisibleTo Include="AJ.Orchestrator.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- Microsoft.Extensions.* for ILogger, IHttpClientFactory, IConfiguration -->

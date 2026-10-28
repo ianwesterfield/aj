@@ -9,7 +9,7 @@ param(
   [Parameter(Mandatory)] [string]$CACertPath,
   [Parameter(Mandatory)] [string]$CAKeyPath,
   [Parameter(Mandatory)] [string]$OutDir,
-  [string]$PfxPassword = 'funnelcloud',
+  [Parameter(Mandatory)] [string]$PfxPassword,
   [int]$ValidDays = 730
 )
 
@@ -42,6 +42,8 @@ $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X5
 $serial = [byte[]]::new(12)
 [System.Security.Cryptography.RandomNumberGenerator]::Fill($serial)
 $notBefore = [DateTimeOffset]::UtcNow.AddMinutes(-5)
+$caNotBefore = [DateTimeOffset]::new($caCert.NotBefore.ToUniversalTime())
+if ($notBefore -lt $caNotBefore) { $notBefore = $caNotBefore }
 $cert = $req.Create($caCert, $notBefore, $notBefore.AddDays($ValidDays), $serial)
 $certWithKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($cert, $key)
 
@@ -51,10 +53,9 @@ $null = $chain.Add($certWithKey)
 $null = $chain.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content $CACertPath -Raw)))
 [IO.File]::WriteAllBytes((Join-Path $OutDir 'agent.pfx'), $chain.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $PfxPassword))
 
-# PEM pieces + fingerprint + CA copy
+# Public certificate + fingerprint + CA copy
 Set-Content (Join-Path $OutDir 'agent.crt') ($cert.ExportCertificatePem()) -NoNewline
-Set-Content (Join-Path $OutDir 'agent.key') ($key.ExportRSAPrivateKeyPem()) -NoNewline
-$fingerprint = 'SHA256' + $cert.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+$fingerprint = 'SHA256:' + $cert.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
 Set-Content (Join-Path $OutDir 'agent-fingerprint.txt') $fingerprint -NoNewline
 Copy-Item $CACertPath (Join-Path $OutDir 'ca.crt')
 

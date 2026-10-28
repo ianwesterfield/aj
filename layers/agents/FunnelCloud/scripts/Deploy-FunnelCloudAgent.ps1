@@ -23,7 +23,7 @@
     Where to install the agent. Default: C:\FunnelCloud\Agent
 
 .PARAMETER Insecure
-    If specified, runs in insecure mode (no mTLS). For testing only.
+    Retained for compatibility; insecure mode is no longer supported.
 
 .EXAMPLE
     .\Deploy-FunnelCloudAgent.ps1 -BuildServer "ians-r16"
@@ -52,6 +52,21 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($Insecure) { throw "Insecure agent deployment is no longer supported." }
+if ([string]::IsNullOrWhiteSpace($env:FUNNEL_CERT_PASSWORD)) {
+    throw "Set FUNNEL_CERT_PASSWORD before deploying a secure agent."
+}
+if ([string]::IsNullOrWhiteSpace($env:FUNNEL_ALLOWED_CLIENT_SHA256)) {
+    throw "Set FUNNEL_ALLOWED_CLIENT_SHA256 before deploying a secure agent."
+}
+$clientFingerprints = @($env:FUNNEL_ALLOWED_CLIENT_SHA256 -split ',' | ForEach-Object { $_.Trim() })
+foreach ($fingerprint in $clientFingerprints) {
+    if (($fingerprint -replace '(?i)^SHA256:', '' -replace ':', '') -notmatch '^[A-Fa-f0-9]{64}$') {
+        throw "FUNNEL_ALLOWED_CLIENT_SHA256 contains an invalid fingerprint."
+    }
+}
+$clientFingerprints = $clientFingerprints -join ','
 
 # Simple output functions (ASCII-safe)
 function Write-Step { param($msg) Write-Host ""; Write-Host "[>] $msg" -ForegroundColor Cyan }
@@ -136,12 +151,11 @@ catch {
 Write-Step "Building agent package on $BuildServer (Agent ID: $AgentId)"
 
 $remoteBuildScript = {
-    param($AgentId, $BuildRoot, $Insecure)
+    param($AgentId, $BuildRoot, $Insecure, $CertPassword)
     
     $results = @{
         Success      = $false
         PackagePath  = ""
-        CertPassword = "funnelcloud"
         Error        = ""
     }
     
@@ -150,6 +164,7 @@ $remoteBuildScript = {
         
         # Generate certificate for this agent (unless insecure mode)
         if (-not $Insecure) {
+            $env:FUNNEL_CERT_PASSWORD = $CertPassword
             Write-Host "Generating certificate for agent: $AgentId"
             $certScript = Join-Path $BuildRoot "scripts\New-AgentCertificate.ps1"
             $expectedPfx = Join-Path $BuildRoot "certs\agents\$AgentId\agent.pfx"
@@ -193,6 +208,7 @@ $remoteBuildScript = {
             $certSourcePath = Join-Path $BuildRoot "certs\agents\$AgentId"
             Copy-Item (Join-Path $certSourcePath "agent.pfx") -Destination $certDestPath -Force
             Copy-Item (Join-Path $certSourcePath "agent-fingerprint.txt") -Destination $certDestPath -Force
+            Copy-Item (Join-Path $BuildRoot "certs\ca\ca.crt") -Destination $certDestPath -Force
             
             # Also copy CA fingerprint for verification
             $caFingerprint = Join-Path $BuildRoot "certs\ca\ca-fingerprint.txt"
@@ -223,7 +239,7 @@ $remoteBuildScript = {
 
 try {
     # Use -ErrorAction SilentlyContinue to ignore stderr from remote OpenSSL commands
-    $buildResult = Invoke-Command -Session $session -ScriptBlock $remoteBuildScript -ArgumentList $AgentId, $buildRoot, $Insecure -ErrorAction SilentlyContinue
+    $buildResult = Invoke-Command -Session $session -ScriptBlock $remoteBuildScript -ArgumentList $AgentId, $buildRoot, $Insecure, $env:FUNNEL_CERT_PASSWORD -ErrorAction SilentlyContinue
     
     if (-not $buildResult -or -not $buildResult.Success) {
         $errorMsg = if ($buildResult) { $buildResult.Error } else { "No result returned from remote build" }
@@ -279,9 +295,14 @@ try {
     }
     
     New-Item -ItemType Directory -Path $InstallPath -Force | Out-Null
+    New-Item -ItemType Directory -Path $certsPath -Force | Out-Null
+    & icacls $certsPath /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not restrict certificate directory permissions." }
     
     # Extract package
     Expand-Archive -Path $tempPath -DestinationPath $InstallPath -Force
+    $passwordPath = Join-Path $certsPath 'pfx-password'
+    [IO.File]::WriteAllText($passwordPath, $env:FUNNEL_CERT_PASSWORD, [Text.UTF8Encoding]::new($false))
     Write-Ok "Extracted agent files"
     
     # Clean up temp file
@@ -356,7 +377,8 @@ try {
     # Set environment for certificates (unless insecure)
     if (-not $Insecure) {
         $certPath = Join-Path $InstallPath "Certificates\agent.pfx"
-        $null = & nssm set FunnelCloudAgent AppEnvironmentExtra "FUNNEL_CERT_PATH=$certPath" "FUNNEL_CERT_PASSWORD=funnelcloud" 2>&1
+        $caPath = Join-Path $InstallPath "Certificates\ca.crt"
+        $null = & nssm set FunnelCloudAgent AppEnvironmentExtra "FUNNEL_CERT_PATH=$certPath" "FUNNEL_CERT_PASSWORD_FILE=$passwordPath" "FUNNEL_CA_PATH=$caPath" "FUNNEL_ALLOWED_CLIENT_SHA256=$clientFingerprints" 2>&1
     }
     
     # Auto-start and metadata

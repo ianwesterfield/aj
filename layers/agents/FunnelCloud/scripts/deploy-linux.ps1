@@ -14,6 +14,22 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ($Insecure) { throw "Insecure agent deployment is no longer supported." }
+$certPassword = [string]$env:FUNNEL_CERT_PASSWORD
+if ([string]::IsNullOrWhiteSpace($certPassword)) {
+    throw "Set FUNNEL_CERT_PASSWORD before deploying a secure agent."
+}
+if ([string]::IsNullOrWhiteSpace($env:FUNNEL_ALLOWED_CLIENT_SHA256)) {
+    throw "Set FUNNEL_ALLOWED_CLIENT_SHA256 before deploying a secure agent."
+}
+$clientFingerprints = @($env:FUNNEL_ALLOWED_CLIENT_SHA256 -split ',' | ForEach-Object { $_.Trim() })
+foreach ($fingerprint in $clientFingerprints) {
+    if (($fingerprint -replace '(?i)^SHA256:', '' -replace ':', '') -notmatch '^[A-Fa-f0-9]{64}$') {
+        throw "FUNNEL_ALLOWED_CLIENT_SHA256 contains an invalid fingerprint."
+    }
+}
+$clientFingerprints = $clientFingerprints -join ','
+
 if (-not $AgentId) { $AgentId = ($TargetHost -replace '\..*$', '' -replace '[^a-zA-Z0-9-]', '-') }
 
 $scriptRoot = $PSScriptRoot
@@ -145,7 +161,7 @@ extendedKeyUsage = clientAuth, serverAuth
         $caCert = Join-Path $caPath "ca.crt"
         & $openssl x509 -req -in $csrPath -CA $caCert -CAkey $caKey -CAcreateserial -out $agentCert -days 730 -extensions req_ext -extfile $csrConfPath 2>$null
         
-        & $openssl pkcs12 -export -out $agentPfx -inkey $keyPath -in $agentCert -certfile $caCert -password pass:funnelcloud 2>$null
+        & $openssl pkcs12 -export -out $agentPfx -inkey $keyPath -in $agentCert -certfile $caCert -passout env:FUNNEL_CERT_PASSWORD 2>$null
         $ErrorActionPreference = "Stop"
         
         Remove-Item $csrPath, $csrConfPath -EA SilentlyContinue
@@ -185,8 +201,8 @@ if (-not $Insecure) {
     New-Item -ItemType Directory $certStaging -Force | Out-Null
     Copy-Item (Join-Path $caPath "ca.crt") $certStaging
     Copy-Item (Join-Path $agentCertsPath "agent.crt") $certStaging
-    Copy-Item (Join-Path $agentCertsPath "agent.key") $certStaging
     Copy-Item (Join-Path $agentCertsPath "agent.pfx") $certStaging
+    [IO.File]::WriteAllText((Join-Path $certStaging 'pfx-password'), $certPassword, [Text.UTF8Encoding]::new($false))
 }
 
 # Systemd service
@@ -205,8 +221,10 @@ Restart=always
 RestartSec=10
 Environment=FUNNEL_AGENT_ID=$AgentId
 Environment=FUNNEL_CERT_PATH=$InstallPath/Certificates/agent.pfx
-Environment=FUNNEL_CERT_PASSWORD=funnelcloud
+LoadCredential=funnel-cert-password:$InstallPath/Certificates/pfx-password
+Environment=FUNNEL_CERT_PASSWORD_FILE=%d/funnel-cert-password
 Environment=FUNNEL_CA_PATH=$InstallPath/Certificates/ca.crt
+Environment=FUNNEL_ALLOWED_CLIENT_SHA256=$clientFingerprints
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=funnelcloud-agent
@@ -221,7 +239,7 @@ Log-Ok "Staged to $staging"
 Log-Step "Deploying to $TargetHost"
 try { Run-Ssh "sudo systemctl stop funnelcloud-agent 2>/dev/null || true" } catch {}
 
-Run-Ssh "rm -rf /tmp/fc-staging && mkdir -p /tmp/fc-staging"
+Run-Ssh "rm -rf /tmp/fc-staging && mkdir -m 700 /tmp/fc-staging"
 Log-Info "Copying files..."
 Run-Scp "$staging\*" "/tmp/fc-staging/" -Recurse
 Log-Ok "Files copied"

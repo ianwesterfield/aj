@@ -1,21 +1,12 @@
-# Mirrors every branch/tag push to github.com/ianwesterfield/<repo-name>
-trigger:
-  branches:
-    include:
-      - '*'
-  tags:
-    include:
-      - '*'
+# GitHub mirroring is disabled until a safe publishing process is configured.
+trigger: none
 
 pool:
   name: Default
 
-variables:
-  - group: github-mirror
-
 steps:
   - checkout: self
-    fetchDepth: 0
+    fetchDepth: "0"
 
-  - script: git push --force https://$(GITHUB_PAT)@github.com/ianwesterfield/$(Build.Repository.Name).git HEAD:$(Build.SourceBranch)
-    displayName: Mirror to GitHub
+  - pwsh: Write-Host 'GitHub mirroring is disabled.'
+    displayName: GitHub mirror disabled

@@ -44,6 +44,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrWhiteSpace($env:FUNNEL_CERT_PASSWORD)) {
+  throw "Set FUNNEL_CERT_PASSWORD before generating certificates."
+}
+
 # Default output path based on agent ID
 if (-not $OutputPath) {
   $OutputPath = Join-Path $PSScriptRoot "..\certs\agents\$AgentId"
@@ -188,16 +192,16 @@ $certInfo | ForEach-Object { Write-Host "  $_" }
 # Generate PFX for .NET applications
 Write-Host "`nCreating PFX bundle..." -ForegroundColor Gray
 $pfxOutput = & $openssl pkcs12 -export -out $agentPfxPath -inkey $agentKeyPath -in $agentCertPath `
-  -certfile $caCertPath -password pass:funnelcloud 2>&1
+  -certfile $caCertPath -passout env:FUNNEL_CERT_PASSWORD 2>&1
 if (-not (Test-Path $agentPfxPath)) {
   Write-Error "Failed to generate PFX: $pfxOutput"
   exit 1
 }
-Write-Host "  Generated: $agentPfxPath (password: funnelcloud)" -ForegroundColor Green
+Write-Host "  Generated: $agentPfxPath" -ForegroundColor Green
 
 # Extract and save fingerprint
 $fingerprintLine = & $openssl x509 -in $agentCertPath -noout -fingerprint -sha256
-$fingerprint = $fingerprintLine -replace "sha256 Fingerprint=", "SHA256:" -replace ":", ""
+$fingerprint = "SHA256:" + ($fingerprintLine -replace "sha256 Fingerprint=", "" -replace ":", "")
 Set-Content -Path $fingerprintPath -Value $fingerprint -NoNewline
 Write-Host "  Generated: $fingerprintPath" -ForegroundColor Green
 
@@ -211,7 +215,7 @@ Write-Host ""
 Write-Host "Agent certificate generation complete!" -ForegroundColor Green
 Write-Host "To use this certificate:" -ForegroundColor Cyan
 Write-Host "  1. Set FUNNEL_CERT_PATH=$agentPfxPath"
-Write-Host "  2. Set FUNNEL_CERT_PASSWORD=funnelcloud"
+Write-Host "  2. Set FUNNEL_CERT_PASSWORD to the configured certificate password"
 Write-Host "  3. The agent will verify the CA fingerprint from embedded config"
 
 # Cleanup temporary files

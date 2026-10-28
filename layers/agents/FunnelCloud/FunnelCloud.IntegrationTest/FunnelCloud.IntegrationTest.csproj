@@ -8,17 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Grpc.Net.Client" Version="2.76.0" />
-    <PackageReference Include="Google.Protobuf" Version="3.34.1" />
-    <PackageReference Include="Grpc.Tools" Version="2.78.0" PrivateAssets="All" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Protobuf Include="..\FunnelCloud.Agent\Protos\task_service.proto" GrpcServices="Client" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\FunnelCloud.Shared\FunnelCloud.Shared.csproj" />
+    <ProjectReference Include="..\..\..\orchestrator-dotnet\AJ.Orchestrator.Domain\AJ.Orchestrator.Domain.csproj" />
   </ItemGroup>
 
 </Project>

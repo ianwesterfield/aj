@@ -1,6 +1,9 @@
 namespace FunnelCloud.Tests;
 
 using FunnelCloud.Shared.Contracts;
+using Moq;
+using System.Net;
+using System.Net.NetworkInformation;
 
 /// <summary>
 /// Tests for FunnelCloud contract models - TaskRequest, TaskResult, AgentCapabilities.
@@ -270,6 +273,53 @@ public class ContractModelsTests
     };
 
     Assert.Equal("192.168.1.100", caps.IpAddress);
+  }
+
+  [Theory]
+  [InlineData("192.168.10.52", true)]
+  [InlineData("169.253.1.1", true)]
+  [InlineData("169.254.0.1", false)]
+  [InlineData("169.254.255.254", false)]
+  [InlineData("127.0.0.1", false)]
+  [InlineData("::1", false)]
+  public void AgentCapabilities_AdvertisesReachableIPv4(string address, bool expected)
+  {
+    Assert.Equal(expected, FunnelCloud.Agent.Program.IsAdvertisableIPv4(System.Net.IPAddress.Parse(address)));
+  }
+
+  [Fact]
+  public void AgentCapabilities_SkipsUnsupportedAndFailingNetworkInterfaces()
+  {
+    var unsupported = new Mock<NetworkInterface>();
+    unsupported.SetupGet(adapter => adapter.OperationalStatus).Returns(OperationalStatus.Up);
+    unsupported.SetupGet(adapter => adapter.NetworkInterfaceType).Returns(NetworkInterfaceType.Ethernet);
+    unsupported.Setup(adapter => adapter.Supports(NetworkInterfaceComponent.IPv4)).Returns(false);
+    unsupported.Setup(adapter => adapter.GetIPProperties()).Throws<NetworkInformationException>();
+
+    var failing = new Mock<NetworkInterface>();
+    failing.SetupGet(adapter => adapter.OperationalStatus).Returns(OperationalStatus.Up);
+    failing.SetupGet(adapter => adapter.NetworkInterfaceType).Returns(NetworkInterfaceType.Ethernet);
+    failing.Setup(adapter => adapter.Supports(NetworkInterfaceComponent.IPv4)).Returns(true);
+    failing.Setup(adapter => adapter.GetIPProperties()).Throws<NetworkInformationException>();
+
+    var unicast = new Mock<UnicastIPAddressInformation>();
+    unicast.SetupGet(info => info.Address).Returns(IPAddress.Parse("192.168.10.52"));
+    var addresses = new Mock<UnicastIPAddressInformationCollection>();
+    addresses.Setup(collection => collection.GetEnumerator())
+        .Returns(() => ((IEnumerable<UnicastIPAddressInformation>)new[] { unicast.Object }).GetEnumerator());
+    var ipv4 = new Mock<IPv4InterfaceProperties>();
+    ipv4.SetupGet(properties => properties.Index).Returns(19);
+    var properties = new Mock<IPInterfaceProperties>();
+    properties.Setup(value => value.GetIPv4Properties()).Returns(ipv4.Object);
+    properties.SetupGet(value => value.UnicastAddresses).Returns(addresses.Object);
+    var valid = new Mock<NetworkInterface>();
+    valid.SetupGet(adapter => adapter.OperationalStatus).Returns(OperationalStatus.Up);
+    valid.SetupGet(adapter => adapter.NetworkInterfaceType).Returns(NetworkInterfaceType.Ethernet);
+    valid.Setup(adapter => adapter.Supports(NetworkInterfaceComponent.IPv4)).Returns(true);
+    valid.Setup(adapter => adapter.GetIPProperties()).Returns(properties.Object);
+
+    Assert.Equal("192.168.10.52", FunnelCloud.Agent.Program.GetPreferredIpAddress(
+        new[] { unsupported.Object, failing.Object, valid.Object }));
   }
 
   [Fact]

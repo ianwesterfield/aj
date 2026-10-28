@@ -21,5 +21,6 @@
     <ProjectReference Include="..\AJ.Orchestrator.API\AJ.Orchestrator.API.csproj" />
     <ProjectReference Include="..\AJ.Orchestrator.Domain\AJ.Orchestrator.Domain.csproj" />
     <ProjectReference Include="..\AJ.Shared\AJ.Shared.csproj" />
+    <ProjectReference Include="..\..\agents\FunnelCloud\FunnelCloud.Agent\FunnelCloud.Agent.csproj" />
   </ItemGroup>
 </Project>

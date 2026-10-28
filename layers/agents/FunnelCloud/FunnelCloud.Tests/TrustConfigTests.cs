@@ -56,12 +56,6 @@ public class TrustConfigTests
   }
 
   [Fact]
-  public void DefaultCertPassword_IsSet()
-  {
-    Assert.False(string.IsNullOrEmpty(TrustConfig.DefaultCertPassword));
-  }
-
-  [Fact]
   public void Ports_AreDistinct()
   {
     var ports = new[] { TrustConfig.DiscoveryPort, TrustConfig.GrpcPort, TrustConfig.HttpApiPort };

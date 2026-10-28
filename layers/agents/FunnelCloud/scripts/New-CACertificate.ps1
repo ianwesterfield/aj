@@ -29,6 +29,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrWhiteSpace($env:FUNNEL_CERT_PASSWORD)) {
+  throw "Set FUNNEL_CERT_PASSWORD before generating certificates."
+}
+
 # Find OpenSSL
 $openssl = $null
 $possiblePaths = @(
@@ -128,16 +132,16 @@ $certInfo | ForEach-Object { Write-Host "  $_" }
 
 # Generate PFX for .NET applications
 Write-Host "`nCreating PFX bundle..." -ForegroundColor Gray
-& $openssl pkcs12 -export -out $caPfxPath -inkey $caKeyPath -in $caCertPath -password pass:funnelcloud
+& $openssl pkcs12 -export -out $caPfxPath -inkey $caKeyPath -in $caCertPath -passout env:FUNNEL_CERT_PASSWORD
 if ($LASTEXITCODE -ne 0) {
   Write-Error "Failed to generate PFX"
   exit 1
 }
-Write-Host "  Generated: $caPfxPath (password: funnelcloud)" -ForegroundColor Green
+Write-Host "  Generated: $caPfxPath" -ForegroundColor Green
 
 # Extract and save fingerprint for pinning
 $fingerprintLine = & $openssl x509 -in $caCertPath -noout -fingerprint -sha256
-$fingerprint = $fingerprintLine -replace "sha256 Fingerprint=", "SHA256:" -replace ":", ""
+$fingerprint = "SHA256:" + ($fingerprintLine -replace "sha256 Fingerprint=", "" -replace ":", "")
 Set-Content -Path $fingerprintPath -Value $fingerprint -NoNewline
 Write-Host "  Generated: $fingerprintPath" -ForegroundColor Green
 

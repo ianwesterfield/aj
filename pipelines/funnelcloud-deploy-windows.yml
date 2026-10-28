@@ -15,6 +15,7 @@ pool:
 
 variables:
   - group: funnelcloud-deploy
+  - group: funnelcloud-deploy-tls
 
 steps:
   - checkout: self
@@ -38,14 +39,21 @@ steps:
       -CACertPath '$(cacrt.secureFilePath)'
       -CAKeyPath '$(cakey.secureFilePath)'
       -OutDir '$(Build.ArtifactStagingDirectory)/certs'
-      -PfxPassword '$(FUNNEL_CERT_PASSWORD)'
+      -PfxPassword $env:FUNNEL_CERT_PASSWORD
     displayName: Generate agent certificate
+    env:
+      FUNNEL_CERT_PASSWORD: $(FUNNEL_TLS_PFX_PASSWORD)
 
   - pwsh: >
       ./layers/agents/FunnelCloud/scripts/Push-WindowsAgent.ps1
       -ComputerName '$(AGENT_HOST)'
       -User '$(WINRM_USER)'
-      -Password '$(WINRM_PASSWORD)'
+      -Password $env:WINRM_PASSWORD
       -SourceDir '$(Build.ArtifactStagingDirectory)/publish'
       -CertDir '$(Build.ArtifactStagingDirectory)/certs'
+      -AgentId '$(AGENT_ID)'
     displayName: Deploy to $(AGENT_HOST)
+    env:
+      FUNNEL_CERT_PASSWORD: $(FUNNEL_TLS_PFX_PASSWORD)
+      FUNNEL_ALLOWED_CLIENT_SHA256: $(FUNNEL_ALLOWED_CLIENT_SHA256)
+      WINRM_PASSWORD: $(WINRM_PASSWORD)

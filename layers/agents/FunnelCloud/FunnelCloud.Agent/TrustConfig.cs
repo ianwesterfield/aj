@@ -14,12 +14,6 @@ public static class TrustConfig
   public const string CaFingerprint = "SHA256:1584BAFABC7E459886BCB1705AA8788442DB8A7D996F51D11D957D7E372B230F";
 
   /// <summary>
-  /// Default password for PFX certificate files.
-  /// In production, this should come from environment variable FUNNEL_CERT_PASSWORD.
-  /// </summary>
-  public const string DefaultCertPassword = "funnelcloud";
-
-  /// <summary>
   /// UDP port for agent discovery.
   /// </summary>
   public const int DiscoveryPort = 41420;
