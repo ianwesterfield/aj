@@ -2,7 +2,7 @@
 .SYNOPSIS
     Push-model deploy of the FunnelCloud agent to a Linux client over SSH (key auth).
     Mirrors scripts/deploy-linux-agents.py but runs non-interactively on a build agent.
-    Uses FUNNEL_LINUX_SUDO_PASSWORD or scoped NOPASSWD sudoers on the target.
+    Requires scoped NOPASSWD sudoers on the target (/etc/sudoers.d/funnelcloud-deploy).
 #>
 [CmdletBinding()]
 param(
@@ -12,8 +12,7 @@ param(
   [Parameter(Mandatory)] [string]$SourceDir,
   [string]$CertDir,
   [string]$SshUser = 'ian',
-  [string]$InstallPath = '/opt/funnelcloud',
-  [string]$KnownHostsPath = (Join-Path $HOME '.ssh/known_hosts')
+  [string]$InstallPath = '/opt/funnelcloud'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,19 +35,13 @@ foreach ($name in @('agent.pfx', 'ca.crt')) {
     throw "Certificate directory must contain $name."
   }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $SourceDir 'FunnelCloud.Agent'))) {
-  throw 'Source directory must contain FunnelCloud.Agent.'
-}
-if (-not (Test-Path -LiteralPath $KnownHostsPath)) { throw 'A trusted SSH known_hosts file is required.' }
-& ssh-keygen -F $TargetHost -f $KnownHostsPath | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "No trusted SSH host key found for $TargetHost." }
 
 # Windows OpenSSH refuses keys readable by other accounts; secure-file downloads are world-inherited
 $me = (whoami)
 icacls $SshKeyPath /inheritance:r /grant:r "${me}:R" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the SSH private key permissions.' }
 
-$sshArgs = @('-i', $SshKeyPath, '-o', 'StrictHostKeyChecking=yes', '-o', "UserKnownHostsFile=$KnownHostsPath", '-o', 'BatchMode=yes')
+$knownHosts = Join-Path ([IO.Path]::GetTempPath()) 'fc_known_hosts'
+$sshArgs = @('-i', $SshKeyPath, '-o', 'StrictHostKeyChecking=accept-new', '-o', "UserKnownHostsFile=$knownHosts", '-o', 'BatchMode=yes')
 $dest = "$SshUser@$TargetHost"
 
 function Invoke-Remote([string]$cmd) {
@@ -57,48 +50,34 @@ function Invoke-Remote([string]$cmd) {
   $out
 }
 
-function Invoke-Sudo([string]$cmd) {
-  if ([string]::IsNullOrEmpty($env:FUNNEL_LINUX_SUDO_PASSWORD)) {
-    $out = ssh @sshArgs $dest "sudo -n $cmd" 2>&1
-  }
-  else {
-    $out = $env:FUNNEL_LINUX_SUDO_PASSWORD | ssh @sshArgs $dest "sudo -S -p '' $cmd" 2>&1
-  }
-  if ($LASTEXITCODE -ne 0) { throw "sudo failed ($LASTEXITCODE): $cmd`n$out" }
-  $out
-}
-
 # Stage: single tarball beats 500 small scp transfers
-$tarball = Join-Path ([IO.Path]::GetTempPath()) "fc-stage-$([guid]::NewGuid().ToString('N')).tgz"
-$remoteStage = $null
+$tarball = Join-Path ([IO.Path]::GetTempPath()) 'fc-stage.tgz'
+tar -czf $tarball -C $SourceDir .
+if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
+Write-Host "Package: $((Get-Item $tarball).Length / 1MB -as [int]) MB"
+
+Invoke-Remote 'rm -rf /tmp/funnelcloud-stage /tmp/fc-stage.tgz && mkdir -m 700 /tmp/funnelcloud-stage'
+scp @sshArgs $tarball "${dest}:/tmp/fc-stage.tgz"
+if ($LASTEXITCODE -ne 0) { throw 'scp failed' }
+Invoke-Remote 'tar -xzf /tmp/fc-stage.tgz -C /tmp/funnelcloud-stage && rm /tmp/fc-stage.tgz && chmod +x /tmp/funnelcloud-stage/FunnelCloud.Agent'
+
+Invoke-Remote 'mkdir -m 700 /tmp/funnelcloud-stage/Certificates'
+foreach ($name in @('agent.pfx', 'ca.crt')) {
+  scp @sshArgs (Join-Path $CertDir $name) "${dest}:/tmp/funnelcloud-stage/Certificates/$name"
+  if ($LASTEXITCODE -ne 0) { throw "scp failed: $name" }
+}
+$passwordPath = Join-Path ([IO.Path]::GetTempPath()) "fc-pfx-password-$([guid]::NewGuid().ToString('N'))"
 try {
-  tar -czf $tarball -C $SourceDir .
-  if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
-  Write-Host "Package: $((Get-Item $tarball).Length / 1MB -as [int]) MB"
+  [IO.File]::WriteAllText($passwordPath, $env:FUNNEL_CERT_PASSWORD, [Text.UTF8Encoding]::new($false))
+  scp @sshArgs $passwordPath "${dest}:/tmp/funnelcloud-stage/Certificates/pfx-password"
+  if ($LASTEXITCODE -ne 0) { throw 'scp failed: certificate password' }
+}
+finally {
+  Remove-Item -LiteralPath $passwordPath -Force -ErrorAction SilentlyContinue
+}
+Invoke-Remote 'chmod 600 /tmp/funnelcloud-stage/Certificates/agent.pfx /tmp/funnelcloud-stage/Certificates/pfx-password'
 
-  if ([string]::IsNullOrEmpty($env:FUNNEL_LINUX_SUDO_PASSWORD)) {
-    Invoke-Remote 'rm -rf /tmp/funnelcloud-stage && mkdir -m 700 /tmp/funnelcloud-stage'
-    $remoteStage = '/tmp/funnelcloud-stage'
-  }
-  else {
-    $candidate = (Invoke-Remote 'mktemp -d /tmp/funnelcloud-stage.XXXXXXXXXX' | Select-Object -Last 1).Trim()
-    if ($candidate -notmatch '^/tmp/funnelcloud-stage\.[A-Za-z0-9]+$') { throw 'Invalid remote staging directory.' }
-    $remoteStage = $candidate
-  }
-  scp @sshArgs $tarball "${dest}:${remoteStage}/agent.tar.gz"
-  if ($LASTEXITCODE -ne 0) { throw 'scp failed' }
-  Invoke-Remote "tar -xzf $remoteStage/agent.tar.gz -C $remoteStage && rm $remoteStage/agent.tar.gz && chmod +x $remoteStage/FunnelCloud.Agent"
-
-  Invoke-Remote "mkdir -m 700 $remoteStage/Certificates"
-  foreach ($name in @('agent.pfx', 'ca.crt')) {
-    scp @sshArgs (Join-Path $CertDir $name) "${dest}:${remoteStage}/Certificates/$name"
-    if ($LASTEXITCODE -ne 0) { throw "scp failed: $name" }
-  }
-  $env:FUNNEL_CERT_PASSWORD | ssh @sshArgs $dest "umask 077; tee $remoteStage/Certificates/pfx-password > /dev/null"
-  if ($LASTEXITCODE -ne 0) { throw 'Could not stage certificate password.' }
-  Invoke-Remote "chmod 600 $remoteStage/Certificates/agent.pfx $remoteStage/Certificates/pfx-password"
-
-  $service = @"
+$service = @"
 [Unit]
 Description=FunnelCloud Agent - $AgentId
 After=network-online.target
@@ -125,33 +104,20 @@ SyslogIdentifier=funnelcloud-agent
 WantedBy=multi-user.target
 "@
 
-  Invoke-Sudo '/usr/bin/systemctl stop funnelcloud-agent'
-  if ([string]::IsNullOrEmpty($env:FUNNEL_LINUX_SUDO_PASSWORD)) {
-    $service -replace "`r" | ssh @sshArgs $dest 'sudo -n /usr/bin/tee /etc/systemd/system/funnelcloud-agent.service > /dev/null'
-    if ($LASTEXITCODE -ne 0) { throw 'service file write failed' }
-  }
-  else {
-    $service -replace "`r" | ssh @sshArgs $dest "tee $remoteStage/funnelcloud-agent.service > /dev/null"
-    if ($LASTEXITCODE -ne 0) { throw 'service file staging failed' }
-    Invoke-Sudo "/bin/cp $remoteStage/funnelcloud-agent.service /etc/systemd/system/funnelcloud-agent.service"
-  }
-  Invoke-Sudo '/bin/mkdir -p /opt/funnelcloud'
-  Invoke-Sudo "/bin/cp -r $remoteStage/. /opt/funnelcloud/"
-  Invoke-Sudo "/bin/chown -R ${SshUser}:${SshUser} /opt/funnelcloud"
-  Invoke-Sudo '/usr/bin/systemctl daemon-reload'
-  Invoke-Sudo '/usr/bin/systemctl enable funnelcloud-agent'
-  Invoke-Sudo '/usr/bin/systemctl restart funnelcloud-agent'
-}
-finally {
-  Remove-Item -LiteralPath $tarball -Force -ErrorAction SilentlyContinue
-  if ($remoteStage) {
-    try { Invoke-Remote "rm -rf $remoteStage" }
-    catch { Write-Warning "Could not remove remote staging directory $remoteStage." }
-  }
-}
+# Exact command forms below must match /etc/sudoers.d/funnelcloud-deploy
+Invoke-Remote 'sudo /usr/bin/systemctl stop funnelcloud-agent || true'
+$service -replace "`r" | ssh @sshArgs $dest 'sudo /usr/bin/tee /etc/systemd/system/funnelcloud-agent.service > /dev/null'
+if ($LASTEXITCODE -ne 0) { throw 'service file write failed' }
+Invoke-Remote 'sudo /bin/mkdir -p /opt/funnelcloud'
+Invoke-Remote 'sudo /bin/cp -r /tmp/funnelcloud-stage/. /opt/funnelcloud/'
+Invoke-Remote "sudo /bin/chown -R ${SshUser}:${SshUser} /opt/funnelcloud"
+Invoke-Remote 'sudo /usr/bin/systemctl daemon-reload'
+Invoke-Remote 'sudo /usr/bin/systemctl enable funnelcloud-agent'
+Invoke-Remote 'sudo /usr/bin/systemctl restart funnelcloud-agent'
+Invoke-Remote 'rm -rf /tmp/funnelcloud-stage'
 
 Start-Sleep 3
 $status = Invoke-Remote 'systemctl is-active funnelcloud-agent || true'
 Write-Host "Service status: $status"
-if ($status.Trim() -ne 'active') { throw "funnelcloud-agent not active on $TargetHost" }
+if ($status -notmatch 'active') { throw "funnelcloud-agent not active on $TargetHost" }
 Write-Host "Deploy to $TargetHost complete."

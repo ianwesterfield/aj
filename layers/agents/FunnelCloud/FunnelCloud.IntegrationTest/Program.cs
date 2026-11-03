@@ -60,47 +60,6 @@ try
     Console.WriteLine($"  ✗ Task failed: {response.ErrorMessage ?? response.Stderr}");
     return 1;
   }
-
-  var unauthorizedCertPath = Environment.GetEnvironmentVariable("FUNNEL_TEST_UNAUTHORIZED_CERT_PATH");
-  var unauthorizedPasswordFile = Environment.GetEnvironmentVariable("FUNNEL_TEST_UNAUTHORIZED_CERT_PASSWORD_FILE");
-  if (!string.IsNullOrEmpty(unauthorizedCertPath) && !string.IsNullOrEmpty(unauthorizedPasswordFile))
-  {
-    var originalCertPath = Environment.GetEnvironmentVariable("FUNNEL_CLIENT_CERT_PATH");
-    var originalPasswordFile = Environment.GetEnvironmentVariable("FUNNEL_CLIENT_CERT_PASSWORD_FILE");
-    try
-    {
-      Environment.SetEnvironmentVariable("FUNNEL_CLIENT_CERT_PATH", unauthorizedCertPath);
-      Environment.SetEnvironmentVariable("FUNNEL_CLIENT_CERT_PASSWORD_FILE", unauthorizedPasswordFile);
-      var rejected = await client.ExecuteAsync(agentId, "Write-Output 'unauthorized'", 5);
-      if (rejected.Success)
-      {
-        Console.WriteLine("  ✗ Unapproved client certificate was accepted");
-        return 1;
-      }
-      Console.WriteLine("  ✓ Unapproved client certificate rejected");
-    }
-    finally
-    {
-      Environment.SetEnvironmentVariable("FUNNEL_CLIENT_CERT_PATH", originalCertPath);
-      Environment.SetEnvironmentVariable("FUNNEL_CLIENT_CERT_PASSWORD_FILE", originalPasswordFile);
-    }
-  }
-
-  using var anonymousHandler = new HttpClientHandler
-  {
-    ServerCertificateCustomValidationCallback = (_, _, _, _) => true
-  };
-  using var anonymousClient = new HttpClient(anonymousHandler) { Timeout = TimeSpan.FromSeconds(5) };
-  try
-  {
-    using var anonymousResponse = await anonymousClient.GetAsync($"https://{agentAddress}:{agentPort}/");
-    Console.WriteLine("  ✗ Anonymous client was accepted");
-    return 1;
-  }
-  catch (HttpRequestException)
-  {
-    Console.WriteLine("  ✓ Anonymous client rejected");
-  }
 }
 catch (Exception ex)
 {

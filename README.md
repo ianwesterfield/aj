@@ -1,62 +1,222 @@
 # AJ: Knowledge-Centric AI Infrastructure
 
-A privacy-first, locally-hosted **AJ**entic AI infrastructure assistant that combines intent-driven orchestration with semantic memory—rather than exposing a catalog of tools for an LLM to pick from, the orchestrator reasons about goals and securely dispatches atomic commands to trusted remote agents based on their self-reported capabilities.
+**In one sentence:** AJ is a helper that lives on your own computers, listens to what you ask in plain language, works out which machine can do the job, and does it — without anything leaving your network.
 
-**AJ learns learns as you go.** based on a pragmatic and agentic approach. AJ's focus is on:
+## Start Here: One Big Analogy
 
-1. **Privacy** completely local to your environment.
-2. **Planning** intelligently based on your workspace and history
-3. **Showing Progress** as it works through multi-step tasks
-4. **Adapting** based on your feedback and new information
-5. **Remembering** what it learns in a semantic vector database
-6. **Improving** with every interaction
+Imagine a school building with a lot of rooms.
 
-The AI tooling ecosystem is crowded. Here's where AJ sits — and why it exists.
+- In every room there's a **helper**. They know how to do things in their room, but they never decide what to do on their own. They wait to be asked. → these are **agents**
+- In the front office sits the **planner**. It hears what you need, figures out which room the job belongs to, and sends that room's helper a note. → this is the **orchestrator**
+- On a shelf sit **recipe cards**. Each one explains, step by step, how to do a job the school does over and over. → these are **skills**
+- And there's a **notebook**. The planner writes down what it learns so nobody has to figure it out again tomorrow. → this is **memory**
 
-### The "Remote Execute" Philosophy
+That's the whole system: helpers, a planner, recipe cards, and a notebook. Everything below is just those four ideas in more detail. If a section gets dense, come back here.
 
-At its core, AJ relies on LLM reasoning and four tools: `list_agents`, `execute`, `think`, and `complete`. The LLM generates commands from its training — PowerShell for Windows, Bash for Linux — and the orchestrator dispatches them to agents via gRPC.
+### Words to Know
 
-- **agents** on Windows/Linux machines (full capability detection)
-- **LLM-generated commands**: The model knows how to construct commands from its training
-- **No local execution**: All commands run on remote agents, never in the orchestrator container
-- **R1 reasoning**: The model uses `<think>` blocks for chain-of-thought before producing tool calls
+Read this table once and the rest of the document gets much easier.
 
-The orchestrator doesn't provide bash, file read/write, or code execution tools. Instead, the LLM reasons about what commands to run and uses `execute` to dispatch them to the appropriate agent.
+| Word             | What it means here                                                              |
+| ---------------- | ------------------------------------------------------------------------------- |
+| **LLM**          | The language model — the part that reads your request and decides what to do    |
+| **Orchestrator** | The planner. Runs the thinking loop and hands out the work                      |
+| **Agent**        | A small program on one machine that runs commands it is given                   |
+| **Skill**        | A folder of instructions for one kind of job                                    |
+| **Memory**       | A searchable store of things AJ has already learned                             |
+| **MCP**          | A standard way to tell _other_ AI apps what AJ can do                           |
+| **Context**      | How much text the model can hold in mind at once. It's limited, so we budget it |
 
-The trick is not only knowing _what_ command to generate, but also _which agent_ to run it on. That's where AJ differs from pure tool-exposure protocols.
+### What AJ Cares About
 
-### Brain vs. Protocol
+1. **Privacy** — everything stays on hardware you own
+2. **Planning** — it thinks before it acts
+3. **Showing its work** — you watch each step as it happens
+4. **Remembering** — what it learns, it keeps
+5. **Adapting** — your corrections change what it does next
 
-[Model Context Protocol (MCP)](https://modelcontextprotocol.io/) is a specification for exposing tools to LLMs—think of it as a standard interface. It defines how to describe tools, transport requests, and return results. Clean, standard, interoperable.
+---
 
-**MCP is tool-centric:** Servers advertise their tools, hosts discover them, and the LLM picks from the menu. The LLM sees "here are 47 tools" and decides which to call.
+## Why AJ Exists
 
-**AJ is intent-centric:** The orchestrator reasons about _what needs to happen_, then dispatches atomic operations to agents. Agents don't advertise a menu—they report capabilities ("I can run PowerShell", "I have GPU access"). The orchestrator plans the solution, then sends specific commands: "run this script", "read this file", "execute this query."
+Two honest reasons. Neither one is "the world needed another agent framework."
+
+### Reason 1: To learn how all of this actually works
+
+Calling somebody else's AI API teaches you their SDK. Building the whole thing yourself teaches you the platform.
+
+That means getting hands on the unglamorous parts: inference servers, quantization tradeoffs, embeddings and recall, structured outputs, context budgeting, tool-call loops, agent protocols, and fine-tuning. AJ is the excuse to touch every one of those layers instead of letting a library hide them.
+
+There's an honest side effect worth naming: **a learning project gets things wrong sometimes.** This README used to argue that AJ was _better than_ a protocol it now happily speaks. The code settled the argument, and the docs got corrected. That's not an embarrassment — that's the whole point.
+
+### Reason 2: To get real value out of my hardware
+
+A gaming GPU is an expensive thing to leave sitting idle. So are the servers, the domain controllers, and the rest of the rack.
+
+Running the models locally turns a sunk cost into a working one. And as a bonus, nothing about the environment ever leaves it.
+
+There's a nice symmetry here: **the infrastructure AJ manages and the infrastructure AJ runs on are the same infrastructure.**
+
+Everything below follows from those two goals. It's a learning platform that happens to be genuinely useful.
+
+---
+
+## How AJ Gets Work Done
+
+### The Four Things AJ Can Do
+
+The planner has a surprisingly small toolbox. Just four moves:
+
+| Move          | Plain English                    |
+| ------------- | -------------------------------- |
+| `list_agents` | "Who's here right now?"          |
+| `execute`     | "You — run this command."        |
+| `think`       | "Hang on, let me plan this out." |
+| `complete`    | "Here's your answer."            |
+
+That's it. There is no built-in "read a file" or "run some code" move. **Everything an operator would do goes through `execute`, pointed at one specific machine.**
+
+Two rules make this safe and predictable:
+
+- **Nothing runs locally.** Commands always run out on an agent, never inside the orchestrator's own container.
+- **The model writes the commands.** It already knows PowerShell for Windows and Bash for Linux from its training, so it composes the command and the orchestrator delivers it over gRPC.
+
+So the hard part was never "what command should I type?" The hard part is **which machine owns this job, and what order do the steps go in?**
+
+That's exactly what skills are for.
+
+### Skills: Recipe Cards, Not a Menu
+
+Here's a distinction worth slowing down for.
+
+> **A menu** tells you _what you can order._
+> **A recipe card** tells you _how the dish is actually made in this kitchen._
+
+Most AI tooling hands the model a menu. AJ hands it recipe cards — which machine owns the job, what the command sequence is, and where the sharp edges are.
+
+A skill is just a folder on disk. It can hold either or both of these files:
+
+| File         | Tier | What it is                                                              |
+| ------------ | ---- | ----------------------------------------------------------------------- |
+| `skill.yaml` | 1    | A runnable workflow — triggers, parameters, ordered steps, target agent |
+| `SKILL.md`   | 2    | Written guidance, handed to the model only when it's relevant           |
+
+**Two useful things happen with those folders at runtime:**
+
+**1. YAML skills become things the model can call by name.** Every `skill.yaml` gets announced in the system prompt _and_ wired into the response schema, so the model can simply say:
+
+```json
+{ "tool": "web-fetch", "params": { "url": "https://example.com" } }
+```
+
+…and the orchestrator runs that workflow on the skill's target machine. Adding a new capability means **adding a folder, not standing up a new server.**
+
+**2. Markdown skills load only when needed.** The `SKILL.md` text is _not_ all sitting in the model's context. Each skill gets scored against your request (by name, tags, and keywords), and only the ones that clear the bar get loaded.
+
+> **Why this matters:** context is a budget, not a bucket. Fifty skills can sit on disk costing nothing until one of them is actually relevant.
+
+And before either of those paths, there's a shortcut: if your request clearly matches a `skill.yaml` trigger, **the workflow just runs — no model call at all.**
+
+### Where MCP Fits
+
+AJ publishes `list_agents` and `execute_command` over streamable HTTP at `/mcp`. That means VS Code, Claude Desktop, or any other MCP client can drive the agent mesh directly.
+
+So why keep both? **Because they answer different questions.**
+
+|                 | MCP                                      | Skills                                                |
+| --------------- | ---------------------------------------- | ----------------------------------------------------- |
+| Answers         | "What can I call, and how do I call it?" | "How is this job done, on which host, in what order?" |
+| Shape           | Tool schemas over a transport            | Markdown + YAML in a folder                           |
+| Lives           | In a server you build and host           | In a directory you edit                               |
+| Cost in context | Every tool, every turn                   | Only when relevant                                    |
 
 ```
-MCP:  Tools advertise → Host discovers → LLM picks from menu → Execute
+MCP:     Tools advertise → client discovers → model picks from the menu → execute
 
-AJ:   Intent classified → Orchestrator reasons → Plan steps → Dispatch atomic ops to agents
+Skills:  Request scored → matching recipe loaded → matcher or model runs it on the right machine
 ```
 
-With MCP, the LLM is the decision-maker given a tool catalog. With AJ, the orchestrator is the decision-maker—it reasons about the problem, plans a solution, and agents are just execution endpoints for atomic operations.
+The short version to remember:
 
-**AJ's agents don't think. They execute.** The thinking happens in the orchestrator, informed by session state, history, and the actual capabilities of discovered agents.
+> **MCP is how capability is exposed. Skills are how competence is captured.**
+> AJ speaks MCP outward, and runs on skills inward.
 
-**MCP = tool discovery + invocation protocol. AJ = reasoning engine that plans solutions and dispatches atomic operations. Complementary, not competing.**
+And either way, one rule holds: **the helpers don't think. They do.** All the reasoning happens in the planner, using session state, memory, and whatever the agents reported about themselves when they checked in.
+
+---
+
+## How AJ Compares to the Big Agent SDKs
+
+By now there's a fairly settled recipe for building agents. OpenAI's Agents SDK, Anthropic's Claude Agent SDK, LangGraph, Google's ADK, Pydantic AI — they argue about details, but they broadly agree on the shape.
+
+So where does AJ line up with that consensus, and where does it wander off? Both lists are worth knowing.
+
+### Where AJ Follows the Pack
+
+| The frontier pattern                                                            | How AJ does it                                                                        |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| **The agent loop** — pick a tool, see the result, pick again, until done        | Exactly this, capped at 15 steps for development                                      |
+| **Structured tool calls** — constrain the output to a schema, don't parse prose | JSON schema with a separate `anyOf` branch per tool, enforced by the inference server |
+| **Skills as folders** — `SKILL.md` plus progressive disclosure                  | Same shape, arrived at independently                                                  |
+| **MCP for interop**                                                             | Server at `/mcp`                                                                      |
+| **Sessions and memory**                                                         | Session state, plus a vector store for recall                                         |
+| **Guardrails** — a check standing between the model and the user                | IRON GATE, catching fabricated command output                                         |
+
+Two of those deserve a closer look.
+
+The **structured output** piece is arguably stricter here than in most SDKs. Instead of one loose `params` object shared by every tool, each built-in tool gets its own schema branch. The grammar physically cannot produce a nested mess where a hostname belongs.
+
+And **skills-as-folders** is a case of convergent evolution. The industry landed on `SKILL.md` with progressive loading. AJ landed in the same place from the opposite direction — starting from "the model keeps forgetting which host runs mail" and working backward.
+
+### Where AJ Deliberately Differs
+
+**1. Execution is a fleet, not a sandbox.**
+Most SDKs assume one machine: a container, a sandbox, your laptop. AJ's `execute` always names a target host inside a mesh it discovered at runtime. That makes it a configuration-management plane wearing an agent loop — closer in spirit to Ansible than to a coding assistant.
+
+**2. Capabilities are discovered, not registered.**
+Frontier SDKs want a static tool manifest at startup. AJ asks the network who's out there and what they are, on every task. Stand up a new domain controller and it becomes usable without a code change.
+
+**3. The model can be skipped entirely.**
+Nearly every SDK routes 100% of requests through the model. AJ consults a pattern matcher first, and a clean match runs the workflow with zero inference. Cheap, instant, and impossible to hallucinate.
+
+**4. Context is curated, not compacted.**
+The frontier answer to a filling context window is compaction: summarize the history and carry on. AJ's answer is to avoid filling it — score skills for relevance and load only the winners, truncate long output at a fixed ceiling. Selection rather than summarization.
+
+**5. The model is small, so the scaffolding is loud.**
+This is the biggest and least glamorous divergence. Frontier SDKs are written assuming a frontier model that mostly behaves. A 27B model quantized onto a single GPU does _not_ mostly behave — it loops, it retries dead commands, it won't stop when it's done. So the prompt builder injects live nudges as the task runs: loop detection, empty-output warnings, failure counters, a hard stop after three failures.
+
+> That machinery is pure compensation for model size. It is also the single most instructive thing in this codebase about what the big labs are quietly doing on your behalf.
+
+### Where AJ Is Simply Behind
+
+Honesty is half the point of this project, so:
+
+| Missing                  | Why it matters                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| **Human approval gates** | AJ runs shell commands on real infrastructure with no "are you sure?" step. The most serious gap on this list |
+| **mTLS to the agents**   | gRPC is h2c today. Remote code execution over unauthenticated transport is a lab-only posture                 |
+| **Tracing**              | Logs only. No OpenTelemetry spans, so there's no clean way to see where a slow task actually went             |
+| **Evals**                | Unit tests cover the plumbing. Nothing measures whether AJ's _answers_ got better or worse after a change     |
+| **Durable execution**    | A restart loses in-flight work. No checkpoint, no resume                                                      |
+| **Subagents**            | One loop, one context. No handing a sub-task to a specialist with its own window                              |
+
+The first two are security gaps, and they show up again under [Production Considerations](#security). The rest are the honest price of a one-person learning project.
 
 ---
 
 ## Architecture Overview
 
-### High-Level System Flow
+This section zooms in on the machinery. Same four ideas as before — just with the wiring showing.
+
+### Following One Request, Start to Finish
+
+Notice the fork near the top: if you're just chatting, AJ doesn't bother waking anything up. Only real tasks go the long way around.
 
 ```mermaid
 sequenceDiagram
     participant U as 🤖 User (Open-WebUI)
     participant F as AJ Filter
-    participant O as Orchestrator (.NET 9)
+    participant O as Orchestrator (.NET 10)
     participant M as Memory (Qdrant)
     participant A as FunnelCloud Agents
 
@@ -84,7 +244,9 @@ sequenceDiagram
     end
 ```
 
-### System Components
+### The Pieces, and What Each One Does
+
+Seven services. Each has one job.
 
 | Component                | Purpose                                            | Technology                                                                                                     | Port |
 | ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
@@ -96,33 +258,39 @@ sequenceDiagram
 | **llama-server**         | Local LLM inference (host-side, not containerized) | Bonsai-2-27B PTQ1_0 (PrismML llama.cpp fork), 65k ctx + vision                                                 | 8081 |
 | **llama-server (embed)** | Embedding inference (host-side)                    | Qwen3-Embedding-0.6B Q8_0                                                                                      | 8082 |
 
-### Two-Tier Skill System
+The orchestrator also serves an **MCP endpoint at `/mcp`** (streamable HTTP), exposing `list_agents` and `execute_command` so external MCP clients can drive the agent mesh without going through the reasoning loop. The gRPC internals stay exactly the same underneath.
 
-AJ uses a hybrid approach for task execution:
+### Three Ways a Job Gets Done
+
+A request can reach execution by three different routes. AJ always tries the cheapest one first.
 
 ```mermaid
 flowchart TD
-    U[User Request] --> M{Skill<br/>Matcher}
-    M -->|"Pattern/keyword ≥0.5"| T1["Tier 1: Deterministic<br/>(skill.yaml)"]
-    M -->|"No match"| T2["Tier 2: LLM Reasoning<br/>(SKILL.md injected)"]
-    T1 --> E1[Execute Workflow Steps]
-    T2 --> E2[LLM Generates Tool Calls]
-    E1 --> R[Return Response]
-    E2 --> R
+    U[User Request] --> M{"skill.yaml<br/>matcher"}
+    M -->|"pattern ≥0.9 / keyword ≥0.5"| T1["Path 1: Deterministic<br/>(no LLM call)"]
+    M -->|"no match"| L["Reasoning Engine<br/>(relevant SKILL.md injected)"]
+    L --> T2["Path 2: LLM calls a<br/>skill by name"]
+    L --> T3["Path 3: LLM composes<br/>execute calls"]
+    T1 --> R[Response]
+    T2 --> R
+    T3 --> R
 ```
 
-| Tier  | File         | Execution                          | When Used                          |
-| ----- | ------------ | ---------------------------------- | ---------------------------------- |
-| **1** | `skill.yaml` | **Deterministic** (no LLM)         | Pattern match ≥0.9 or keyword ≥0.5 |
-| **2** | `SKILL.md`   | **LLM-guided** (context injection) | Novel tasks, no YAML match         |
+| Path                  | Who drives it           | What it costs      | When it happens                                    |
+| --------------------- | ----------------------- | ------------------ | -------------------------------------------------- |
+| **1. Deterministic**  | `skill.yaml` triggers   | No model call      | Your request matches a known pattern               |
+| **2. Skill-as-tool**  | Model picks a skill     | One reasoning loop | The task maps cleanly onto a packaged workflow     |
+| **3. Open reasoning** | Model composes commands | Full loop          | Something new — `SKILL.md` guides, doesn't dictate |
 
-**Tier 1** bypasses the LLM entirely — extracting parameters via regex and executing templated commands. Fast, reliable, predictable.
+**Path 1 never touches the model at all.** It pulls parameters out of your request with regex and runs templated commands. Fast, reliable, boring — in the best way.
 
-**Tier 2** injects relevant SKILL.md files into the LLM context, guiding reasoning without dictating exact commands.
+**Paths 2 and 3 are the same loop.** The only difference is whether the model names a skill or writes a raw command. Either way, the orchestrator figures out the target machine and sends the work over gRPC.
 
-### IRON GATE: Fabrication Detection
+### IRON GATE: Catching Made-Up Answers
 
-The filter includes an "IRON GATE" safeguard that detects when the LLM fabricates CLI output instead of actually executing commands:
+Language models have a bad habit: when they can't run a command, they'll sometimes _write out what the output probably would have looked like_ — confidently, and completely made up.
+
+That's harmless in an essay and dangerous in infrastructure. So the filter watches for it:
 
 ```python
 # Detects patterns like fabricated ipconfig, ping, dir output
@@ -130,13 +298,15 @@ if contains_fabricated_output(response):
     return "[IRON GATE] I detected fabricated output. Let me actually run this command..."
 ```
 
-This prevents hallucinated results from reaching the user when no execution occurred.
+If nothing actually ran, you don't get told that it did.
 
 ---
 
-## How It Works: Plan → Execute → Learn
+## The Loop: Plan → Execute → Learn
 
-Every task follows the same learning pattern:
+Every task walks the same circle.
+
+The important bit is that the arrows **come back around**. AJ doesn't plan once and charge ahead. After each step it looks at what actually happened and decides what to do next.
 
 ```mermaid
 
@@ -152,15 +322,19 @@ graph TD
     C --> F
 ```
 
-This is **agentic reasoning**: not just executing, but thinking, adapting, and learning. You're not talking to a lookup table—you're working with an agent that reasons in real-time.
+This is what **agentic reasoning** means in practice: not just doing, but thinking, adjusting, and remembering. You're not querying a lookup table. You're working with something that reasons as it goes.
 
 ---
 
-## FunnelCloud: Distributed Agents
+## FunnelCloud: The Helpers in Each Room
 
-For machines that can run software, FunnelCloud agents provide rich capability detection and secure execution. For everything else (switches, appliances, cloud services), the orchestrator uses SSH or API calls directly.
+Back to the analogy. FunnelCloud agents are the helpers stationed around the building.
 
-### Agent Ports
+Any machine that can run software gets a real agent — one that reports what it can do and executes work securely. For everything else (switches, appliances, cloud services), the orchestrator reaches out over SSH or an API instead.
+
+### Which Door Is Which
+
+An agent listens on three ports, each with its own job:
 
 | Port  | Protocol | Purpose                                     |
 | ----- | -------- | ------------------------------------------- |
@@ -168,7 +342,9 @@ For machines that can run software, FunnelCloud agents provide rich capability d
 | 41421 | HTTP     | REST API (/health, /peers, /discover-peers) |
 | 41235 | gRPC     | Task execution (mTLS planned)               |
 
-### Three-Layer Discovery Protocol
+### How Agents Find Each Other (Three Tries)
+
+Finding every machine on a real network is harder than it sounds, so AJ uses three methods that cover each other's gaps.
 
 ```mermaid
 flowchart TB
@@ -189,15 +365,19 @@ flowchart TB
     end
 ```
 
-**Why three layers?**
+**Why bother with three?** Because each one fails in a different place:
 
-- **Multicast**: Fast LAN discovery, but doesn't cross subnets
-- **Gossip**: Cross-subnet propagation (unicast TTL=32)
-- **HTTP API**: Fallback when multicast fails (Docker/WSL NAT)
+- **Multicast** — fast on a local network, but it can't cross subnets
+- **Gossip** — agents pass peer lists to each other, which _does_ cross subnets (unicast TTL=32)
+- **HTTP API** — the reliable fallback for when multicast gets swallowed by Docker or WSL networking
 
-### Why Agents? Self-Describing Infrastructure
+### The Best Part: Machines Describe Themselves
 
-A key benefit: **you don't have to teach the LLM your IT stack**. Agents self-report their capabilities at discovery time — installed tools, server roles, platform details. The orchestrator knows what's possible before planning any task.
+Here's the payoff, and it's a big one: **you never have to teach the model your IT stack.**
+
+When agents check in, they say what they are — installed tools, server roles, platform details. So the planner already knows what's possible before it plans anything.
+
+Watch how that changes the conversation:
 
 ```
 "I need to query Active Directory"
@@ -209,11 +389,13 @@ A key benefit: **you don't have to teach the LLM your IT stack**. Agents self-re
   → Asks: "Which web server? IIS on webprod01 or nginx on webprod02?"
 ```
 
-For network equipment (UniFi, Cisco, etc.), MCP servers can provide the same self-describing pattern — expose device capabilities as tools, and the orchestrator treats them like any other infrastructure.
+In the first case it just knew. In the second it knew enough to realize the question was ambiguous — and asked instead of guessing.
+
+Network gear (UniFi, Cisco, and friends) can join the same pattern through MCP servers: expose the device's capabilities as tools, and the orchestrator treats it like any other machine.
 
 ```mermaid
 graph LR
-    M{{"AJ<br/>(Orchestrator .NET 9)"}}
+    M{{"AJ<br/>(Orchestrator .NET 10)"}}
     W1(["Windows<br/>Machine"])
     L1(["Linux<br/>Workstation"])
     S1(["Server<br/>Farm"])
@@ -225,9 +407,11 @@ graph LR
 
 **Agent Discovery Sequence:**
 
+The last few lines of this diagram are worth reading closely — that's AJ noticing a helper went missing mid-task and quietly finding another one.
+
 ```mermaid
 sequenceDiagram
-    participant O as Orchestrator (.NET 9)
+    participant O as Orchestrator (.NET 10)
     participant S as Gossip Seed Agent
     participant A1 as Agent 1
     participant A2 as Agent 2
@@ -266,7 +450,7 @@ See [FunnelCloud/README.md](layers/agents/FunnelCloud/README.md) for full setup 
 
 ## Getting Started
 
-### Prerequisites
+### What You'll Need First
 
 - Docker & Docker Compose
 - GPU (recommended for LLM inference)
@@ -274,7 +458,9 @@ See [FunnelCloud/README.md](layers/agents/FunnelCloud/README.md) for full setup 
 - Open-WebUI instance
 - 24GB+ VRAM recommended for 32B models (RTX 3090/4090, A100, H100)
 
-### VRAM Requirements
+### How Much GPU Memory?
+
+This is the question that stops most people, so here it is up front. "ctx" means context — how much text the model can hold in mind at once. More context costs more memory.
 
 | Model Configuration                 | VRAM Usage | Notes                                 |
 | ----------------------------------- | ---------- | ------------------------------------- |
@@ -285,6 +471,8 @@ See [FunnelCloud/README.md](layers/agents/FunnelCloud/README.md) for full setup 
 Fact extraction currently reuses the same `llama-server` endpoint (no separate small-model instance in Plan A). A dedicated tiny-model server can be added later if recall latency becomes an issue.
 
 ### Quick Start
+
+Five steps, in order:
 
 ```bash
 # 1. Clone and configure
@@ -347,6 +535,8 @@ For boot-time auto-start, a systemd unit is provided at [`scripts/llama-server.s
 
 #### Quantization Reference
 
+Quantization is compression for model weights. Fewer bits means a smaller file and less VRAM — but a slightly less sharp model. Q4_K_M is the sweet spot, which is why it's the default.
+
 | Quantization | Bits | Quality        | 32B Model Size |
 | ------------ | ---- | -------------- | -------------- |
 | Q2_K         | ~2.5 | Poor           | ~12 GB         |
@@ -358,7 +548,7 @@ For boot-time auto-start, a systemd unit is provided at [`scripts/llama-server.s
 
 #### Why not Ollama?
 
-Originally AJ ran on Ollama (a wrapper around llama.cpp) for DX convenience. Going direct to `llama-server` gave us: the stock OpenAI `/v1/chat/completions` endpoint (so Open-WebUI and every other OpenAI client connects unmodified), first-class `--flash-attn`, faster startup, and one fewer moving part. The docker-compose `ollama` service is left commented out for easy rollback.
+AJ started on Ollama (itself a wrapper around llama.cpp) because it was convenient. Going straight to `llama-server` bought four things: the stock OpenAI `/v1/chat/completions` endpoint (so Open-WebUI and every other OpenAI client connects unmodified), first-class `--flash-attn`, faster startup, and one fewer moving part. The docker-compose `ollama` service is left commented out in case rolling back is ever needed.
 
 ### Auto-Start on Windows Boot
 
@@ -390,13 +580,18 @@ Unregister-ScheduledTask -TaskName "AJ-Westerfield-Services" -Confirm:$false
 
 ## Development
 
-### Architecture Principles
+### The Rules AJ Plays By
 
-- **Knowledge First**: Accumulate and recall what the system learns
-- **Reasoning Owns Tools**: Orchestrator decides what to execute, not hardcoded rules
-- **Ground Truth Outside**: Session state is authoritative, not the LLM
-- **Verbatim Output**: Tools produce raw output; LLM shows it unchanged
-- **Specialization Over Generalization**: Small models for specific jobs beat big models for everything
+Six principles. When a design question comes up, these settle it.
+
+| Principle                        | What it means in practice                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Knowledge first**              | Whatever the system learns, it keeps and can recall later                                               |
+| **Skills over prompts**          | Know-how lives in versioned files on disk, loaded when relevant — not buried in one giant system prompt |
+| **Reasoning owns the tools**     | The orchestrator decides what to run. Hardcoded rules don't                                             |
+| **Ground truth lives outside**   | Session state is the authority on what happened, not the model's recollection                           |
+| **Show output verbatim**         | Tools return raw output and the model passes it through unchanged                                       |
+| **Specialists beat generalists** | A small model aimed at one job beats a big model aimed at everything                                    |
 
 ### Model Training
 
@@ -405,7 +600,7 @@ AJ includes infrastructure for fine-tuning DeepSeek-R1-Distill-Qwen-32B with LoR
 - **Hardware**: DigitalOcean H200 GPU Droplet (141GB VRAM, $3.44/hr)
 - **Dataset**: Mixed-v1 (~300K examples: 50% conversational, 40% domain knowledge, 10% strategic reasoning)
 - **Context Switching**: Model learns `contextType: external/internal` signal for output mode control
-  ff- **Method**: Single-GPU LoRA (no distributed training complexity)
+- **Method**: Single-GPU LoRA (no distributed training complexity)
 - **Output**: Q4_K_M GGUF for RTX 4090 deployment (~18GB)
 
 See [training/README.md](training/README.md) for complete instructions.

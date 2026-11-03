@@ -1,6 +1,6 @@
 # FunnelCloud agent — build + deploy to one Linux client over SSH.
 # One pipeline definition per machine: set AGENT_HOST and AGENT_ID as definition variables.
-# Auth = deployment SSH key, trusted host keys, and the Linux sudo credential.
+# Auth = funnelcloud-deploy-ssh secure file (key) + scoped NOPASSWD sudoers on the target.
 
 trigger:
   branches:
@@ -15,8 +15,6 @@ pool:
 
 variables:
   - group: funnelcloud-deploy
-  - group: funnelcloud-deploy-tls
-  - group: funnelcloud-deploy-linux
 
 steps:
   - checkout: self
@@ -39,21 +37,14 @@ steps:
     inputs:
       secureFile: funnelcloud-deploy-ssh
 
-  - task: DownloadSecureFile@1
-    name: knownhosts
-    inputs:
-      secureFile: funnelcloud-linux-known-hosts
-
   - pwsh: >
       ./layers/agents/FunnelCloud/scripts/New-AgentCertFromCA.ps1
       -AgentId '$(AGENT_ID)'
       -CACertPath '$(cacrt.secureFilePath)'
       -CAKeyPath '$(cakey.secureFilePath)'
       -OutDir '$(Build.ArtifactStagingDirectory)/certs'
-      -PfxPassword $env:FUNNEL_CERT_PASSWORD
+      -PfxPassword '$(FUNNEL_CERT_PASSWORD)'
     displayName: Generate agent certificate
-    env:
-      FUNNEL_CERT_PASSWORD: $(FUNNEL_TLS_PFX_PASSWORD)
 
   - pwsh: >
       ./layers/agents/FunnelCloud/scripts/Push-LinuxAgent.ps1
@@ -62,9 +53,7 @@ steps:
       -SshKeyPath '$(sshkey.secureFilePath)'
       -SourceDir '$(Build.ArtifactStagingDirectory)/publish'
       -CertDir '$(Build.ArtifactStagingDirectory)/certs'
-      -KnownHostsPath '$(knownhosts.secureFilePath)'
     displayName: Deploy to $(AGENT_HOST)
     env:
-      FUNNEL_CERT_PASSWORD: $(FUNNEL_TLS_PFX_PASSWORD)
+      FUNNEL_CERT_PASSWORD: $(FUNNEL_CERT_PASSWORD)
       FUNNEL_ALLOWED_CLIENT_SHA256: $(FUNNEL_ALLOWED_CLIENT_SHA256)
-      FUNNEL_LINUX_SUDO_PASSWORD: $(FUNNEL_LINUX_SUDO_PASSWORD)

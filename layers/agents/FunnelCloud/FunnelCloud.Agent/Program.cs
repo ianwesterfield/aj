@@ -146,53 +146,27 @@ public class Program
   {
     try
     {
-      return GetPreferredIpAddress(System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces());
+      // Get all network interfaces that are up and not loopback
+      var interfaces = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+          .Where(ni => ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                    && ni.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+          .OrderBy(ni => ni.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue);
+
+      foreach (var ni in interfaces)
+      {
+        var props = ni.GetIPProperties();
+        var ipv4 = props.UnicastAddresses
+            .Where(ua => ua.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                      && !System.Net.IPAddress.IsLoopback(ua.Address))
+            .Select(ua => ua.Address.ToString())
+            .FirstOrDefault();
+
+        if (!string.IsNullOrEmpty(ipv4))
+          return ipv4;
+      }
     }
     catch { }
     return null;
-  }
-
-  internal static string? GetPreferredIpAddress(IEnumerable<System.Net.NetworkInformation.NetworkInterface> interfaces)
-  {
-    string? preferredAddress = null;
-    var preferredIndex = int.MaxValue;
-
-    foreach (var networkInterface in interfaces)
-    {
-      try
-      {
-        if (networkInterface.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up ||
-            networkInterface.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback ||
-            !networkInterface.Supports(System.Net.NetworkInformation.NetworkInterfaceComponent.IPv4))
-          continue;
-
-        var properties = networkInterface.GetIPProperties();
-        var index = properties.GetIPv4Properties()?.Index ?? int.MaxValue;
-        var address = properties.UnicastAddresses
-            .Where(unicast => IsAdvertisableIPv4(unicast.Address))
-            .Select(unicast => unicast.Address.ToString())
-            .FirstOrDefault();
-
-        if (address != null && (preferredAddress == null || index < preferredIndex))
-        {
-          preferredAddress = address;
-          preferredIndex = index;
-        }
-      }
-      catch (System.Net.NetworkInformation.NetworkInformationException) { }
-    }
-
-    return preferredAddress;
-  }
-
-  internal static bool IsAdvertisableIPv4(System.Net.IPAddress address)
-  {
-    if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
-        System.Net.IPAddress.IsLoopback(address))
-      return false;
-
-    var octets = address.GetAddressBytes();
-    return octets[0] != 169 || octets[1] != 254;
   }
 
   private static string GetPlatform()

@@ -192,9 +192,7 @@ services:
       - Skills__Paths__0=/skills
     volumes:
       - ./skills:/skills:ro
-      - ./secrets/funnelcloud/orchestrator.pfx:/run/funnelcloud/orchestrator.pfx:ro
-      - ./secrets/funnelcloud/pfx-password:/run/funnelcloud/pfx-password:ro
-      - ./secrets/funnelcloud/ca.crt:/run/funnelcloud/ca.crt:ro
+      - ./secrets/funnelcloud:/run/funnelcloud:ro
     depends_on:
       memory_api:
         condition: service_started

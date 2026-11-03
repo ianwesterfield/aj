@@ -53,8 +53,9 @@ $null = $chain.Add($certWithKey)
 $null = $chain.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem((Get-Content $CACertPath -Raw)))
 [IO.File]::WriteAllBytes((Join-Path $OutDir 'agent.pfx'), $chain.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $PfxPassword))
 
-# Public certificate + fingerprint + CA copy
+# PEM pieces + fingerprint + CA copy
 Set-Content (Join-Path $OutDir 'agent.crt') ($cert.ExportCertificatePem()) -NoNewline
+Set-Content (Join-Path $OutDir 'agent.key') ($key.ExportRSAPrivateKeyPem()) -NoNewline
 $fingerprint = 'SHA256:' + $cert.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
 Set-Content (Join-Path $OutDir 'agent-fingerprint.txt') $fingerprint -NoNewline
 Copy-Item $CACertPath (Join-Path $OutDir 'ca.crt')

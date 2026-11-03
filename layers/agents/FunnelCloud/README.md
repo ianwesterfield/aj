@@ -84,12 +84,12 @@ The agent verifies the CA fingerprint, validates each client certificate's chain
 - **Build Server** (your development workstation):
   - .NET 10 SDK
   - OpenSSL (comes with Git for Windows)
-  - PowerShell 7+
+  - PowerShell 5.1+
 - **Client Machines** (where agents will run):
   - PowerShell Remoting enabled
   - Administrator access
   - NSSM (installed automatically)
-- **Linux agents**: PowerShell 7 (`pwsh`) and systemd 247 or newer for `LoadCredential`
+- **Linux agents**: systemd 247 or newer for `LoadCredential`
 - **Python Linux deployment**: verify each SSH host key out of band and add it to the deploying user's `~/.ssh/known_hosts`
 
 ### Step 1: Create the Certificate Authority (One Time)
@@ -123,7 +123,7 @@ Copy-Item "$funnel/certs/ca/ca.crt" ./secrets/funnelcloud/ca.crt
 $env:FUNNEL_ALLOWED_CLIENT_SHA256 = (Get-Content "$funnel/certs/agents/aj-orchestrator/agent-fingerprint.txt" -Raw).Trim()
 ```
 
-Restrict access to this directory: its PFX and password grant command execution on agents that allow the certificate. The Compose configuration mounts only the orchestrator PFX, its password file, and the CA certificate read-only.
+Restrict access to this directory: its PFX and password grant command execution on agents that allow the certificate. The Compose configuration mounts the directory read-only into the orchestrator.
 
 Outside Compose, configure `FUNNEL_CLIENT_CERT_PATH`, `FUNNEL_CA_PATH`, and either `FUNNEL_CLIENT_CERT_PASSWORD_FILE` or `FUNNEL_CLIENT_CERT_PASSWORD` on the orchestrator. The CA file is public; do not copy the CA private key to the orchestrator or agents.
 
@@ -152,9 +152,7 @@ Or use the setup script:
 
 ### Step 5: Deploy Agent (From Client)
 
-On the client machine, set `FUNNEL_CERT_PASSWORD` and `FUNNEL_ALLOWED_CLIENT_SHA256`, then run the deployment script.
-
-Azure DevOps Server pipelines use `funnelcloud-deploy` for Windows remoting credentials and `funnelcloud-deploy-tls` for the secret `FUNNEL_TLS_PFX_PASSWORD` and the public `FUNNEL_ALLOWED_CLIENT_SHA256`. Linux pipelines also use the secret `FUNNEL_LINUX_SUDO_PASSWORD` from `funnelcloud-deploy-linux` and the `funnelcloud-linux-known-hosts` secure file containing previously verified SSH host keys. Limit each secret group and secure file to the deployment pipelines that need it.
+On the client machine, set `FUNNEL_CERT_PASSWORD` and `FUNNEL_ALLOWED_CLIENT_SHA256`, then run the deployment script. For Azure DevOps Server pipelines, configure those same values in the `funnelcloud-deploy` variable group; mark the password secret.
 
 Each agent certificate's DNS subject alternative name or common name must match the agent ID advertised by that agent. Use the same ID when generating its certificate and setting `FUNNEL_AGENT_ID`.
 

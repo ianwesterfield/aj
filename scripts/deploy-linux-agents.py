@@ -131,11 +131,7 @@ def scp_directory_recursive(sftp, local_dir: Path, remote_dir: str):
 
 
 def deploy_agent(
-    host: str,
-    user: str = "ian",
-    install_path: str = "/opt/funnelcloud",
-    *,
-    publish_dir: Path,
+    host: str, user: str = "ian", install_path: str = "/opt/funnelcloud", *, publish_dir: Path
 ):
     """Deploy FunnelCloud agent to a Linux host."""
     agent_id = host.split(".")[0]

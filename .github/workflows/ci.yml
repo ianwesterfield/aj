@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: |
           uv venv
-          uv pip install pytest pytest-cov pytest-asyncio ruff
+          uv pip install pytest pytest-cov pytest-asyncio ruff paramiko
           uv pip install -r layers/requirements.txt
 
       - name: Lint (ruff)

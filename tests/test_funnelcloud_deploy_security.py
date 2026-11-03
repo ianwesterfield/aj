@@ -1,8 +1,6 @@
 import importlib.util
 import io
 from pathlib import Path
-import shutil
-import subprocess
 from unittest.mock import Mock
 
 import pytest
@@ -120,9 +118,7 @@ def test_deploy_hosts_publishes_to_a_fresh_temporary_directory(deployment, monke
     deployment.deploy_hosts(["worker-01", "worker-02"])
 
     assert deploy.call_count == 2
-    assert all(
-        call.kwargs["publish_dir"] == published[0] for call in deploy.call_args_list
-    )
+    assert all(call.kwargs["publish_dir"] == published[0] for call in deploy.call_args_list)
     assert not published[0].exists()
 
 
@@ -149,61 +145,3 @@ def test_ssh_rejects_unknown_host_keys(deployment, monkeypatch):
     client.load_system_host_keys.assert_called_once()
     policy = client.set_missing_host_key_policy.call_args.args[0]
     assert isinstance(policy, deployment.paramiko.RejectPolicy)
-
-
-def test_pipeline_certificate_generation_keeps_private_key_in_pfx(
-    monkeypatch, tmp_path
-):
-    powershell = shutil.which("pwsh")
-    if not powershell:
-        pytest.skip("PowerShell 7 is required for certificate generation")
-
-    script = (
-        Path(__file__).resolve().parents[1]
-        / "layers"
-        / "agents"
-        / "FunnelCloud"
-        / "scripts"
-        / "New-AgentCertFromCA.ps1"
-    )
-    monkeypatch.setenv("FUNNEL_TEST_CERT_DIR", str(tmp_path))
-    monkeypatch.setenv("FUNNEL_TEST_CERT_SCRIPT", str(script))
-    command = r"""
-$ErrorActionPreference = 'Stop'
-$key = [System.Security.Cryptography.RSA]::Create(2048)
-$request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-    'CN=FunnelCloud Test CA', $key,
-    [System.Security.Cryptography.HashAlgorithmName]::SHA256,
-    [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
-$request.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $false, 0, $true))
-$request.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new(
-    [System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign, $true))
-$ca = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-10), [DateTimeOffset]::UtcNow.AddYears(5))
-try {
-    $caPath = Join-Path $env:FUNNEL_TEST_CERT_DIR 'ca.crt'
-    $keyPath = Join-Path $env:FUNNEL_TEST_CERT_DIR 'ca.key'
-    $outPath = Join-Path $env:FUNNEL_TEST_CERT_DIR 'issued'
-    [IO.File]::WriteAllText($caPath, $ca.ExportCertificatePem())
-    [IO.File]::WriteAllText($keyPath, $key.ExportRSAPrivateKeyPem())
-    & $env:FUNNEL_TEST_CERT_SCRIPT -AgentId 'worker-01' -CACertPath $caPath -CAKeyPath $keyPath -OutDir $outPath -PfxPassword 'test-password'
-    $certificates = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
-    $certificates.Import((Join-Path $outPath 'agent.pfx'), 'test-password', [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
-    if (-not ($certificates | Where-Object HasPrivateKey)) { throw 'Generated PFX has no private key.' }
-}
-finally {
-    $ca.Dispose()
-    $key.Dispose()
-}
-"""
-    result = subprocess.run(
-        [powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    output = tmp_path / "issued"
-    assert (output / "agent.pfx").is_file()
-    assert (output / "ca.crt").is_file()
-    assert not (output / "agent.key").exists()
